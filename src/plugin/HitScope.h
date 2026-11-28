@@ -24,6 +24,14 @@ public:
         bool touched = false;
     };
 
+    // Applied gain in dB over one column: the deepest cut and the largest lift.
+    struct GainColumn
+    {
+        float lowestDb = 0.0f;
+        float highestDb = 0.0f;
+        bool touched = false;
+    };
+
     struct Clock
     {
         bool musical = false;
@@ -37,6 +45,7 @@ public:
     {
         std::array<Column, columns> input {};
         std::array<Column, columns> output {};
+        std::array<GainColumn, columns> gain {};
         int writeColumn = -1;
         bool musical = false;
         bool hasSignal = false;
@@ -86,7 +95,8 @@ public:
                  const float* right,
                  std::size_t numSamples,
                  std::int64_t outputSampleStart,
-                 const Clock& clock) noexcept
+                 const Clock& clock,
+                 const float* gains = nullptr) noexcept
     {
         if (left == nullptr || ring.empty() || numSamples == 0)
             return;
@@ -104,7 +114,8 @@ public:
             const auto dry = source >= 0 ? ring[static_cast<std::size_t>(source) & mask] : 0.0f;
             const auto first = left[index];
             const auto second = right != nullptr ? right[index] : first;
-            plot(columnFor(outputIndex, clock), dry, 0.5f * (first + second));
+            const auto gainDb = gains != nullptr && gains[index] > 1.0e-6f ? 20.0f * std::log10(gains[index]) : 0.0f;
+            plot(columnFor(outputIndex, clock), dry, 0.5f * (first + second), gains != nullptr, gainDb);
         }
         publish(clock);
     }
@@ -178,6 +189,7 @@ private:
     {
         building.input.fill({});
         building.output.fill({});
+        building.gain.fill({});
         building.hasSignal = false;
         writeColumn = -1;
     }
@@ -186,9 +198,10 @@ private:
     {
         building.input[static_cast<std::size_t>(column)] = {};
         building.output[static_cast<std::size_t>(column)] = {};
+        building.gain[static_cast<std::size_t>(column)] = {};
     }
 
-    void plot(int column, float dry, float wet) noexcept
+    void plot(int column, float dry, float wet, bool hasGain, float gainDb) noexcept
     {
         if (column != writeColumn)
         {
@@ -225,6 +238,20 @@ private:
         };
         accumulate(building.input[static_cast<std::size_t>(column)], dry);
         accumulate(building.output[static_cast<std::size_t>(column)], wet);
+        if (hasGain)
+        {
+            auto& slot = building.gain[static_cast<std::size_t>(column)];
+            if (!slot.touched)
+            {
+                slot.lowestDb = slot.highestDb = gainDb;
+                slot.touched = true;
+            }
+            else
+            {
+                slot.lowestDb = std::min(slot.lowestDb, gainDb);
+                slot.highestDb = std::max(slot.highestDb, gainDb);
+            }
+        }
         building.hasSignal = true;
         building.writeColumn = column;
     }

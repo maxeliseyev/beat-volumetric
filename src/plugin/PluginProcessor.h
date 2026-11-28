@@ -9,6 +9,7 @@
 
 #include <array>
 #include <atomic>
+#include <vector>
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -74,6 +75,8 @@ private:
     std::atomic<std::int64_t> onsetSample { -1 };
     HitTelemetry hitTelemetry;
     HitScope hitScope;
+    std::vector<float> appliedGain;
+    bool gainShown = false;
     LevelTap inputLevels;
     LevelTap outputLevels;
     std::int64_t inputCounter = 0;

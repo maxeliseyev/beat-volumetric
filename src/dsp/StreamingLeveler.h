@@ -70,7 +70,8 @@ public:
                         std::size_t numSamples,
                         const LevelerParameters& parameters,
                         std::span<OnsetEvent> events,
-                        std::span<HitMeasurement> measurements) noexcept;
+                        std::span<HitMeasurement> measurements,
+                        std::span<float> appliedGain = {}) noexcept;
 
     std::size_t latencySamples() const noexcept { return latency; }
     float lastGainDb() const noexcept { return lastGainDbValue; }

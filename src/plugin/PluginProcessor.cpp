@@ -137,8 +137,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout BeatVolumetricAudioProcessor
     return { result.begin(), result.end() };
 }
 
-void BeatVolumetricAudioProcessor::prepareToPlay(double sampleRate, int)
+void BeatVolumetricAudioProcessor::prepareToPlay(double sampleRate, int maximumBlock)
 {
+    // Gain per output sample for the scope; a larger host block skips the curve, not the audio.
+    appliedGain.assign(static_cast<std::size_t>(std::max(maximumBlock, 8192)), 1.0f);
     leveler.prepare(sampleRate, static_cast<std::size_t>(getTotalNumInputChannels()));
     leveler.reset();
     hitTelemetry.clear();
@@ -224,10 +226,13 @@ void BeatVolumetricAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
         sourceFor(sourceParameter != nullptr ? sourceParameter->load(std::memory_order_relaxed) : 0.0f),
         lowCutParameter != nullptr ? lowCutParameter->load(std::memory_order_relaxed) : 20.0f };
     events.fill({});
+    gainShown = static_cast<std::size_t>(sampleCount) <= appliedGain.size();
+    const auto gainSpan = gainShown ? std::span<float>(appliedGain.data(), static_cast<std::size_t>(sampleCount))
+                                    : std::span<float> {};
     const auto measurementsWritten = leveler.process(buffer.getArrayOfReadPointers(),
                                                       buffer.getArrayOfWritePointers(),
                                                       static_cast<std::size_t>(buffer.getNumSamples()),
-                                                      levelerParameters, events, measurements);
+                                                      levelerParameters, events, measurements, gainSpan);
     for (const auto& event : events)
     {
         if (event.id != 0)
@@ -270,7 +275,8 @@ void BeatVolumetricAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
                          inputChannels > 1 ? buffer.getReadPointer(1) : nullptr,
                          static_cast<std::size_t>(sampleCount),
                          inputCounter,
-                         clock);
+                         clock,
+                         gainShown ? appliedGain.data() : nullptr);
         outputLevels.note(buffer.getArrayOfReadPointers(),
                           static_cast<std::size_t>(inputChannels),
                           static_cast<std::size_t>(sampleCount));

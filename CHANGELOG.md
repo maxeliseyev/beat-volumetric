@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.0
+
+- The scope draws the gain the plugin applies as an amber envelope over both lanes: unity runs between IN and OUT, lifts rise towards IN, cuts dip towards OUT, on a ±12 dB scale. It lines up with each hit's peak, so you can see how much each hit was moved and for how long. Out Gain is not included; Dry/Wet is.
+
 ## 0.13.0
 
 - Detect low cut knob (`detect_low_cut_hz`, Off to 500 Hz, default 20 Hz): a 12 dB/octave Butterworth high-pass on what the detector and the hit level meter hear. The audio is never filtered. Low settings keep a kick's fundamental (about 40-80 Hz) in its level; raise it on a snare or tom track so kick bleed stops triggering and counting.
