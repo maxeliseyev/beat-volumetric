@@ -4,9 +4,11 @@
 
 ## Branch
 
-`feat/macro-controls` поверх `feat/input-output-gain` и `feat/editor-design`
-(PR #13, ещё не влит); PR Amount + Length открыт с базой `feat/input-output-gain`. VERSION 0.12.0. PR #12 `docs/remove-rtk` влит. Не влита старая ветка
-`feat/real-kit-manifest` (сентябрь, конфликтует с `main`).
+`feat/kick-low-end` (0.13.0, ручка Detect low cut) — стек поверх
+`feat/macro-controls` (PR #14, Amount + Length) и `feat/input-output-gain`
+(PR #15, In/Out Gain). Дизайн (#13) и удаление rtk (#12) уже в `main`.
+VERSION 0.13.0. Не влита старая ветка `feat/real-kit-manifest` (сентябрь,
+конфликтует с `main`).
 
 ## Now
 
@@ -20,6 +22,10 @@
   слайдеры со значением справа от шкалы, сегментные кнопки вместо выпадающих списков, метры
   INPUT/OUTPUT (peak/RMS, удержание пика) и GAIN текущего удара, осциллограф IN/OUT
   на два такта в одной панели, нижняя строка: удары, пик, разброс.
+- 0.13.0 — ручка Detect low cut (`detect_low_cut_hz`, Off–500 Hz, по умолчанию
+  20 Hz): Butterworth 12 dB/окт (`AnalysisFilter`) на сигнале, который слышат
+  детектор и измеритель; звук не фильтруется. Заменила фиксированный 120 Hz.
+  Окно 1100 px, три главные ручки.
 - 0.12.0 — главные ручки Amount (`strength`) и Length (`length`, задаёт Hold и
   Release через `LengthMacro`). Target/Level, Hold/Release, Timing (From Length /
   Custom), Curve и Detect from — в панели Advanced (окно 980×640, открытое — 980×826).
@@ -34,6 +40,9 @@
 
 ## Next
 
+Проверить 0.13.0: на бочке при 20 Hz удары читаются громче и разброс по низу
+выравнивается лучше; на снейре с просачиванием бочки Low cut 150–300 Hz убирает
+ложные срабатывания от бочки.
 Прослушать 0.12.0 в DAW: хватает ли Amount и Length без Advanced, слышно ли,
 что меняет Length на хвосте; старый проект открывается в Custom и звучит как раньше.
 Из 0.11.0: In Gain меняет срабатывание и цель, Out Gain только
@@ -42,6 +51,13 @@
 сохраняются и автоматизируются, ввод значения по клику на число работает.
 
 ## Проверено
+
+- 0.13.0: `make CONFIG=debug test` — 2/2, новый `tests/test_hit_level_meter.cpp`:
+  при 20 Hz затухающая синусоида 45/60/80 Hz теряет в weighted RMS меньше 1.5 dB,
+  при 120 Hz бочка 50 Hz теряет больше 5 dB, при 500 Hz бочка 60 Hz — больше 20 dB;
+  Off пропускает сигнал без изменений; DC убирается; фильтр не зависит от блоков.
+  Прежние тесты детектора и левелера проходят с фильтром в тракте анализа.
+  Скриншот Standalone с тремя ручками. В DAW не слушалось.
 
 - 0.12.0: `make CONFIG=debug test` — 2/2, включая `test_length_macro.cpp` (границы,
   монотонность, умолчание 120/8 мс, clamp и NaN) и `test_state_migration.cpp`.

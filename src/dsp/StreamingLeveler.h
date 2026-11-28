@@ -44,6 +44,8 @@ struct LevelerParameters
     ReleaseCurve releaseCurve = ReleaseCurve::linear;
     LevelingMode mode = LevelingMode::both;
     DetectionSource source = DetectionSource::stereo;
+    // High-pass on what the detector and meter hear, 0-500 Hz (below 1 Hz: off).
+    float analysisHighPassHz = 20.0f;
 };
 
 struct GainDecision

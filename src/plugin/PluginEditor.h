@@ -38,7 +38,7 @@ private:
     VolumetricLookAndFeel lookAndFeel;
     juce::TooltipWindow tooltips { this, 600 };
 
-    juce::Slider amount, length, targetLevel, autoLevel, hold, release, followHold, followRelease, mix, inputTrim, outputTrim;
+    juce::Slider amount, length, lowCut, targetLevel, autoLevel, hold, release, followHold, followRelease, mix, inputTrim, outputTrim;
     std::unique_ptr<ChoiceSegments> targetMode, timingMode, releaseCurve, levelingMode, detectSource;
     juce::TextButton advancedButton;
     LevelMeter inputMeter { "INPUT", volumetric::theme::accent, false };
@@ -48,6 +48,7 @@ private:
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> strengthAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> lengthAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> lowCutAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> targetAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> holdAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> releaseAttachment;

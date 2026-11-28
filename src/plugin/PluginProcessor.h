@@ -87,6 +87,7 @@ private:
     std::atomic<float>* sourceParameter = nullptr;
     std::atomic<float>* mixParameter = nullptr;
     std::atomic<float>* lengthParameter = nullptr;
+    std::atomic<float>* lowCutParameter = nullptr;
     std::atomic<float>* timingParameter = nullptr;
     std::atomic<float>* inputGainParameter = nullptr;
     std::atomic<float>* outputGainParameter = nullptr;
