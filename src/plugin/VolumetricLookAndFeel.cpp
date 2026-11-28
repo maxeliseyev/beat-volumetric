@@ -119,7 +119,11 @@ void VolumetricLookAndFeel::drawRotarySlider(juce::Graphics& graphics, int x, in
                                              float sliderPos, float startAngle, float endAngle, juce::Slider& slider)
 {
     using namespace volumetric::theme;
-    const auto colour = static_cast<bool>(slider.getProperties().getWithDefault("output", false)) ? amber : accent;
+    const auto& properties = slider.getProperties();
+    const auto inactive = static_cast<bool>(properties.getWithDefault("inactive", false));
+    const auto colour = inactive ? dim
+                                 : static_cast<bool>(properties.getWithDefault("output", false)) ? amber : accent;
+    const auto fromStart = static_cast<bool>(properties.getWithDefault("fromStart", false));
     const auto bounds = juce::Rectangle<int>(x, y, width, height).toFloat().reduced(4.0f);
     const auto radius = std::min(bounds.getWidth(), bounds.getHeight()) * 0.5f;
     const auto centre = bounds.getCentre();
@@ -134,7 +138,8 @@ void VolumetricLookAndFeel::drawRotarySlider(juce::Graphics& graphics, int x, in
 
     // The lit arc starts at unity (top), so cut and boost read at a glance.
     juce::Path value;
-    value.addCentredArc(centre.x, centre.y, arcRadius, arcRadius, 0.0f, std::min(middle, angle), std::max(middle, angle), true);
+    const auto origin = fromStart ? startAngle : middle;
+    value.addCentredArc(centre.x, centre.y, arcRadius, arcRadius, 0.0f, std::min(origin, angle), std::max(origin, angle), true);
     graphics.setColour(colour);
     graphics.strokePath(value, juce::PathStrokeType(3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
 
@@ -146,12 +151,15 @@ void VolumetricLookAndFeel::drawRotarySlider(juce::Graphics& graphics, int x, in
 
     const auto tip = centre.getPointOnCircumference(body - 3.0f, angle);
     const auto base = centre.getPointOnCircumference(body * 0.35f, angle);
-    graphics.setColour(text);
-    graphics.drawLine({ base, tip }, 2.0f);
+    graphics.setColour(inactive ? dim : text);
+    graphics.drawLine({ base, tip }, std::max(2.0f, radius * 0.05f));
 
-    graphics.setColour(dim);
-    const auto tick = centre.getPointOnCircumference(radius + 1.0f, middle);
-    graphics.fillRect(tick.x - 0.5f, tick.y - 3.0f, 1.0f, 3.0f);
+    if (!fromStart)
+    {
+        graphics.setColour(dim);
+        const auto tick = centre.getPointOnCircumference(radius + 1.0f, middle);
+        graphics.fillRect(tick.x - 0.5f, tick.y - 3.0f, 1.0f, 3.0f);
+    }
 }
 
 void VolumetricLookAndFeel::drawLabel(juce::Graphics& graphics, juce::Label& label)
@@ -164,6 +172,13 @@ void VolumetricLookAndFeel::drawLabel(juce::Graphics& graphics, juce::Label& lab
         return;
     }
 
+    if (static_cast<bool>(slider->getProperties().getWithDefault("inactive", false)))
+    {
+        graphics.setColour(amber);
+        graphics.setFont(labelFont(11.0f));
+        graphics.drawText("CUSTOM", label.getLocalBounds(), juce::Justification::centred, false);
+        return;
+    }
     if (!label.isBeingEdited())
     {
         graphics.setColour(follows(*slider) ? amber : text);

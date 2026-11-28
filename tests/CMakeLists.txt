@@ -1,5 +1,6 @@
 add_executable(beat_leveler_tests test_harness.cpp test_streaming_contract.cpp test_hit_scope.cpp
-    test_level_tap.cpp test_gain_stage.cpp)
+    test_level_tap.cpp test_gain_stage.cpp test_length_macro.cpp
+    test_state_migration.cpp)
 target_include_directories(beat_leveler_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/plugin")
 target_link_libraries(beat_leveler_tests PRIVATE beat_leveler_harness
     Catch2::Catch2WithMain beat_leveler_warnings)
