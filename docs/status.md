@@ -4,11 +4,12 @@
 
 ## Branch
 
-`feat/gain-envelope` (0.14.0, огибающая gain на осциллографе) поверх
+`feat/stereo-mono-mode` (0.15.0, Stereo/Mono, L/R/L+R и Peak) поверх
+`feat/gain-envelope` (0.14.0, огибающая gain) поверх
 `feat/kick-low-end` (0.13.0, Detect low cut, PR #16) — стек поверх
 `feat/macro-controls` (PR #14, Amount + Length) и `feat/input-output-gain`
 (PR #15, In/Out Gain). Дизайн (#13) и удаление rtk (#12) уже в `main`.
-VERSION 0.14.0. Не влита старая ветка `feat/real-kit-manifest` (сентябрь,
+VERSION 0.15.0. Не влита старая ветка `feat/real-kit-manifest` (сентябрь,
 конфликтует с `main`).
 
 ## Now
@@ -23,6 +24,12 @@ VERSION 0.14.0. Не влита старая ветка `feat/real-kit-manifest`
   слайдеры со значением справа от шкалы, сегментные кнопки вместо выпадающих списков, метры
   INPUT/OUTPUT (peak/RMS, удержание пика) и GAIN текущего удара, осциллограф IN/OUT
   на два такта в одной панели, нижняя строка: удары, пик, разброс.
+- 0.15.0 — переключатель Stereo / Mono в шапке (`channel_mode`): Stereo меряет оба
+  канала и рисует L и R в IN и OUT; Mono рисует одну линию и меряет выбранный канал
+  стерео-входа — L, R или L+R (`mono_channel`, кнопки рядом, видны только в Mono).
+  Peak — кнопка в Advanced (`detect_peak`, только Stereo). `detect_source` снят,
+  сессии мигрируют (Mid → Mono, Peak → Stereo + Peak). Метры INPUT/OUTPUT по-прежнему
+  показывают оба канала.
 - 0.14.0 — огибающая gain поверх осциллографа: единица между полосами IN и OUT,
   подъёмы вверх, срезы вниз, ±12 dB. `StreamingLeveler::process` пишет gain каждого
   выходного отсчёта в необязательный span, `HitScope` хранит минимум/максимум по столбцу.
@@ -59,6 +66,15 @@ VERSION 0.14.0. Не влита старая ветка `feat/real-kit-manifest`
 сохраняются и автоматизируются, ввод значения по клику на число работает.
 
 ## Проверено
+
+- 0.15.0: `make CONFIG=debug test` — 2/2: `test_hit_scope.cpp` проверяет раздельные
+  L/R в стерео, (L+R)/2, только L и только R в моно и одну линию на моно-дорожке;
+  `test_streaming_contract.cpp` — удар только в левом канале слышен в Left и не слышен
+  в Right (и наоборот), а gain при детекции по одному каналу одинаков на обоих; `test_state_migration.cpp`
+  — перевод `detect_source`. Скриншоты Standalone в Stereo, Mono и Mono + L с временно
+  подмешанными синтетическими ударами (вставка удалена). Кнопка Peak в Advanced на
+  скриншоте не проверялась; в DAW не проверялось.
+- 0.15.0 Release VST3 установлен в `~/Library/Audio/Plug-Ins/VST3` (ad-hoc подпись).
 
 - 0.14.0: `make CONFIG=debug test` — 2/2, новый `tests/test_gain_envelope.cpp`:
   выход равен задержанному входу × записанный gain на обоих каналах при блоках

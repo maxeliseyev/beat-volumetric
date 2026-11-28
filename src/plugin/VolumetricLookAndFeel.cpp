@@ -205,6 +205,14 @@ void VolumetricLookAndFeel::drawButtonBackground(juce::Graphics& graphics, juce:
 {
     using namespace volumetric::theme;
     const auto bounds = button.getLocalBounds().toFloat().reduced(0.5f);
+    if (!button.isEnabled())
+    {
+        graphics.setColour(background);
+        graphics.fillRect(bounds);
+        graphics.setColour(faint);
+        graphics.drawRect(bounds, 1.0f);
+        return;
+    }
     if (button.getToggleState())
     {
         graphics.setColour(down ? accentDeep : accent.interpolatedWith(accentDeep, highlighted ? 0.2f : 0.35f));
@@ -228,7 +236,7 @@ void VolumetricLookAndFeel::drawButtonText(juce::Graphics& graphics, juce::TextB
 {
     using namespace volumetric::theme;
     graphics.setFont(getTextButtonFont(button, button.getHeight()));
-    graphics.setColour(button.getToggleState() ? header : (button.isEnabled() ? text : dim));
+    graphics.setColour(!button.isEnabled() ? dim : (button.getToggleState() ? header : text));
     graphics.drawFittedText(button.getButtonText().toUpperCase(), button.getLocalBounds().reduced(4, 0),
                             juce::Justification::centred, 1);
 }

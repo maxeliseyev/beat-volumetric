@@ -39,8 +39,9 @@ private:
     juce::TooltipWindow tooltips { this, 600 };
 
     juce::Slider amount, length, lowCut, targetLevel, autoLevel, hold, release, followHold, followRelease, mix, inputTrim, outputTrim;
-    std::unique_ptr<ChoiceSegments> targetMode, timingMode, releaseCurve, levelingMode, detectSource;
-    juce::TextButton advancedButton;
+    std::unique_ptr<ChoiceSegments> targetMode, timingMode, releaseCurve, levelingMode, channelMode, monoChannel;
+    juce::TextButton advancedButton, peakButton;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> peakAttachment;
     LevelMeter inputMeter { "INPUT", volumetric::theme::accent, false };
     LevelMeter outputMeter { "OUTPUT", volumetric::theme::amber, true };
     GainMeter gainMeter;

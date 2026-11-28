@@ -249,7 +249,7 @@ unity при `strength=0`, общий stereo gain, закон gain и незав
 Адаптивная цель, раздельная strength, прогрев, гост-зона и форма возврата к
 единице. Параметр `window_ms` заменён `hold_ms` (120 мс, 20–400), `release_ms`
 (8 мс, 1–200) и `release_curve` (линейная или raised-cosine). ID `window_ms`
-снят и не переиспользуется. Добавлены Mode (Both/Cut loud/Lift quiet) и Detect from (Stereo/Mid/Peak); раздельный gain Mid/Side не делается (инвариант 4), решение — после прослушивания. Вместо пресетов длины
+снят и не переиспользуется. Добавлены Mode (Both/Cut loud/Lift quiet) и Detect from (Stereo/Mid/Peak); в 0.15.0 Detect from (`detect_source`, снят и не переиспользуется) разделён на Stereo/Mono (`channel_mode`, осциллограф рисует L/R или одну линию; в Mono канал стерео-входа выбирается `mono_channel`: Left, Right или L+R = прежний Mid) и кнопку Peak (`detect_peak`, только в Stereo); раздельный gain Mid/Side не делается (инвариант 4), решение — после прослушивания. Вместо пресетов длины
 0.12.0 ввела ручку Length (`length`): Hold 30–300 мс по логарифму, Release = Hold/15,
 а Hold/Release работают при Timing = Custom ([решение 0001](decisions/0001-amount-and-length.md)).
 Остаётся прослушивание влияния Length на хвост и просачивание.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.0
+
+- Stereo / Mono switch in the header (`channel_mode`). Stereo measures both channels and the scope shows left and right as two lines in IN and in OUT. Mono shows one line per lane and, with a stereo input, listens to the channel chosen next to it: L, R or L+R (`mono_channel`, default L+R, the former Mid). The scope shows that same signal. On a mono track the scope always shows one line. The gain is still one scalar on every channel.
+- Peak is now an on/off button under Advanced (`detect_peak`): in Stereo it detects and measures on the louder channel. It is unavailable in Mono.
+- `detect_source` (Stereo / Mid / Peak) is retired and not reused. Saved sessions are converted: Mid opens in Mono, Peak opens in Stereo with Peak on. Host automation of the old parameter does not carry over.
+
 ## 0.14.0
 
 - The scope draws the gain the plugin applies as an amber envelope over both lanes: unity runs between IN and OUT, lifts rise towards IN, cuts dip towards OUT, on a ±12 dB scale. It lines up with each hit's peak, so you can see how much each hit was moved and for how long. Out Gain is not included; Dry/Wet is.

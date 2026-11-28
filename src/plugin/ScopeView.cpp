@@ -75,6 +75,8 @@ void ScopeView::paint(juce::Graphics& graphics)
             }
         }
 
+        if (title[0] == '\0')
+            return;
         auto tag = juce::Rectangle<int>(lane.getX(), lane.getY(), 40, 16);
         graphics.setColour(display.withAlpha(0.85f));
         graphics.fillRect(tag);
@@ -83,8 +85,26 @@ void ScopeView::paint(juce::Graphics& graphics)
         graphics.drawText(title, tag.withTrimmedLeft(2), juce::Justification::centredLeft);
     };
 
-    drawLane(inputLane, frame.input.data(), inputColour, "IN");
-    drawLane(outputLane, frame.output.data(), outputColour, "OUT");
+    // Stereo splits each lane into left over right; mono keeps one line per lane.
+    auto drawGroup = [&](juce::Rectangle<int> lane, const std::array<std::array<HitScope::Column, HitScope::columns>, 2>& channels,
+                         juce::Colour colour, const char* title)
+    {
+        if (!frame.stereo)
+        {
+            drawLane(lane, channels[0].data(), colour, title);
+            return;
+        }
+        auto upper = lane.removeFromTop((lane.getHeight() - 4) / 2);
+        lane.removeFromTop(4);
+        drawLane(upper, channels[0].data(), colour, title);
+        drawLane(lane, channels[1].data(), colour, "");
+        graphics.setFont(labelFont(10.0f));
+        graphics.setColour(colour.withAlpha(0.8f));
+        graphics.drawText("L", upper.withTrimmedLeft(upper.getWidth() - 40).removeFromTop(14), juce::Justification::centredLeft);
+        graphics.drawText("R", lane.withTrimmedLeft(lane.getWidth() - 40).removeFromTop(14), juce::Justification::centredLeft);
+    };
+    drawGroup(inputLane, frame.input, inputColour, "IN");
+    drawGroup(outputLane, frame.output, outputColour, "OUT");
     drawGain(graphics, inputLane.getUnion(outputLane));
 
     if (!hasFrame)
