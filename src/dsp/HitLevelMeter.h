@@ -25,19 +25,21 @@ struct HitLevelMeterConfig
 {
     double sampleRate = 48000.0;
     double windowMs = 30.0;
-    double weightedHighPassHz = 120.0;
     std::size_t historySamples = 8192;
     std::size_t maxPendingEvents = 64;
 };
 
 // Measures a common stereo level from a bounded input history. weightedRms is
-// RMS after a first-order 120 Hz high-pass; output audio is never filtered.
+// the RMS of the analysis signal (the input after AnalysisFilter's high-pass);
+// rms and peak use the unfiltered input. Output audio is never filtered.
 class HitLevelMeter
 {
 public:
     void prepare(const HitLevelMeterConfig& config);
     void reset() noexcept;
+    // weighted may be nullptr: then weightedRms equals rms.
     std::size_t process(const float* const* input,
+                        const float* const* weighted,
                         std::size_t numChannels,
                         std::size_t numSamples,
                         std::span<const OnsetEvent> newEvents,
@@ -62,9 +64,6 @@ private:
     std::size_t write = 0;
     std::size_t filled = 0;
     std::int64_t nextSample = 0;
-    std::array<float, 2> highPassInput {};
-    std::array<float, 2> highPassOutput {};
-    float highPassCoefficient = 0.0f;
     std::uint64_t dropped = 0;
     std::vector<float> amplitudeHistory;
     std::vector<float> weightedHistory;

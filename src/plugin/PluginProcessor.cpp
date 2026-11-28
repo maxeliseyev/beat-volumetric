@@ -26,6 +26,7 @@ BeatVolumetricAudioProcessor::BeatVolumetricAudioProcessor()
     sourceParameter = parameters.getRawParameterValue("detect_source");
     mixParameter = parameters.getRawParameterValue("mix");
     lengthParameter = parameters.getRawParameterValue("length");
+    lowCutParameter = parameters.getRawParameterValue("detect_low_cut_hz");
     timingParameter = parameters.getRawParameterValue("timing");
     inputGainParameter = parameters.getRawParameterValue("input_gain_db");
     outputGainParameter = parameters.getRawParameterValue("output_gain_db");
@@ -117,6 +118,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout BeatVolumetricAudioProcessor
             })));
     result.push_back(std::make_unique<juce::AudioParameterChoice>("timing", "Timing",
         juce::StringArray { "From Length", "Custom" }, 0));
+    // High-pass on what the detector and the level meter hear; the audio is never filtered.
+    auto lowCutRange = juce::NormalisableRange<float>(0.0f, 500.0f, 1.0f);
+    lowCutRange.setSkewForCentre(80.0f);
+    result.push_back(std::make_unique<juce::AudioParameterFloat>("detect_low_cut_hz", "Detect low cut",
+        lowCutRange, 20.0f,
+        juce::AudioParameterFloatAttributes()
+            .withStringFromValueFunction([](float value, int)
+            {
+                return value < 1.0f ? juce::String("Off") : juce::String(juce::roundToInt(value)) + " Hz";
+            })
+            .withValueFromStringFunction([](const juce::String& text)
+            {
+                return text.trim().equalsIgnoreCase("off") ? 0.0f : juce::jlimit(0.0f, 500.0f, text.getFloatValue());
+            })));
     result.push_back(trim("input_gain_db", "Input"));
     result.push_back(trim("output_gain_db", "Output"));
     return { result.begin(), result.end() };
@@ -206,7 +221,8 @@ void BeatVolumetricAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
             ? beat::leveler::ReleaseCurve::curved
             : beat::leveler::ReleaseCurve::linear,
         modeFor(modeParameter != nullptr ? modeParameter->load(std::memory_order_relaxed) : 0.0f),
-        sourceFor(sourceParameter != nullptr ? sourceParameter->load(std::memory_order_relaxed) : 0.0f) };
+        sourceFor(sourceParameter != nullptr ? sourceParameter->load(std::memory_order_relaxed) : 0.0f),
+        lowCutParameter != nullptr ? lowCutParameter->load(std::memory_order_relaxed) : 20.0f };
     events.fill({});
     const auto measurementsWritten = leveler.process(buffer.getArrayOfReadPointers(),
                                                       buffer.getArrayOfWritePointers(),

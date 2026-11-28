@@ -8,7 +8,7 @@
 namespace
 {
 
-constexpr int editorWidth = 980;
+constexpr int editorWidth = 1100;
 constexpr int editorHeight = 640;
 constexpr int advancedHeight = 186;
 constexpr int headerHeight = 48;
@@ -73,7 +73,7 @@ BeatVolumetricAudioProcessorEditor::BeatVolumetricAudioProcessorEditor(BeatVolum
         slider->setScrollWheelEnabled(true);
         addAndMakeVisible(*slider);
     }
-    for (auto* knob : { &amount, &length })
+    for (auto* knob : { &amount, &length, &lowCut })
     {
         knob->setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
         knob->setTextBoxStyle(juce::Slider::TextBoxBelow, false, 90, 22);
@@ -84,6 +84,8 @@ BeatVolumetricAudioProcessorEditor::BeatVolumetricAudioProcessorEditor(BeatVolum
     }
     amount.setTooltip("How far each hit moves towards the middle of recent hits. 0 % leaves hits alone, 100 % makes them all the same level.");
     length.setTooltip("How much of each hit is corrected. Short touches only the attack; long holds the level through the body and early tail. Sets Hold and Release together.");
+    lowCut.setTooltip("High-pass on what the detector and the level hear, 0-500 Hz; the sound is not filtered. Low settings keep the kick's body in the level; raise it on a snare or tom track so kick bleed stops triggering and counting. Double-click for 20 Hz.");
+    lowCut.setDoubleClickReturnValue(true, 20.0);
     // Touching Length takes timing back from Custom.
     length.onDragStart = [this]
     {
@@ -142,6 +144,7 @@ BeatVolumetricAudioProcessorEditor::BeatVolumetricAudioProcessorEditor(BeatVolum
     outputTrimAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, "output_gain_db", outputTrim);
     strengthAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, "strength", amount);
     lengthAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, "length", length);
+    lowCutAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, "detect_low_cut_hz", lowCut);
     targetAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, "target_dbfs", targetLevel);
     holdAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, "hold_ms", hold);
     releaseAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, "release_ms", release);
@@ -368,10 +371,12 @@ void BeatVolumetricAudioProcessorEditor::resized()
         captions.push_back({ cell.removeFromBottom(16), hint, juce::Justification::centred, true });
         knob.setBounds(cell.withSizeKeepingCentre(std::min(cell.getWidth(), 150), cell.getHeight()));
     };
-    placeKnob(main.removeFromLeft(172), amount, "AMOUNT", "HOW FAR HITS MOVE");
-    main.removeFromLeft(8);
-    placeKnob(main.removeFromLeft(172), length, "LENGTH", juce::String::fromUTF8("ATTACK ↔ WHOLE HIT"));
-    main.removeFromLeft(28);
+    placeKnob(main.removeFromLeft(160), amount, "AMOUNT", "HOW FAR HITS MOVE");
+    main.removeFromLeft(6);
+    placeKnob(main.removeFromLeft(160), length, "LENGTH", juce::String::fromUTF8("ATTACK ↔ WHOLE HIT"));
+    main.removeFromLeft(6);
+    placeKnob(main.removeFromLeft(160), lowCut, "DETECT LOW CUT", "WHAT THE DETECTOR HEARS");
+    main.removeFromLeft(24);
     main.removeFromTop(18);
     captions.push_back({ main.removeFromTop(18), "MODE", juce::Justification::centredLeft });
     levelingMode->setBounds(main.removeFromTop(28).reduced(0, 1));

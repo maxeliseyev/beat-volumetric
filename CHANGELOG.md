@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.0
+
+- Detect low cut knob (`detect_low_cut_hz`, Off to 500 Hz, default 20 Hz): a 12 dB/octave Butterworth high-pass on what the detector and the hit level meter hear. The audio is never filtered. Low settings keep a kick's fundamental (about 40-80 Hz) in its level; raise it on a snare or tom track so kick bleed stops triggering and counting.
+- The default replaces the former fixed first-order 120 Hz weighting, which hid most of a 50 Hz kick from its level. Expect kicks to read louder than before and Auto to settle on a slightly higher target.
+- The editor is 1100 px wide to fit the third main knob.
+
 ## 0.12.0
 
 - Two main knobs: Amount (how far hits move towards the middle, the former Strength; same `strength` ID) and Length (how much of each hit is corrected, from the attack only to the whole hit). Length sets Hold (30-300 ms) and Release (Hold / 15) together; the default gives the previous 120 ms / 8 ms. New parameter ID `length`.
