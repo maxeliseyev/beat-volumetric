@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "StateMigration.h"
 
 #include <cmath>
 #include <cstddef>
@@ -24,6 +25,8 @@ BeatVolumetricAudioProcessor::BeatVolumetricAudioProcessor()
     modeParameter = parameters.getRawParameterValue("mode");
     sourceParameter = parameters.getRawParameterValue("detect_source");
     mixParameter = parameters.getRawParameterValue("mix");
+    lengthParameter = parameters.getRawParameterValue("length");
+    timingParameter = parameters.getRawParameterValue("timing");
     inputGainParameter = parameters.getRawParameterValue("input_gain_db");
     outputGainParameter = parameters.getRawParameterValue("output_gain_db");
 }
@@ -46,7 +49,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout BeatVolumetricAudioProcessor
         {
             return juce::jlimit(0.0f, 1.0f, text.getFloatValue() / 100.0f);
         });
-    result.push_back(std::make_unique<juce::AudioParameterFloat>("strength", "Strength",
+    result.push_back(std::make_unique<juce::AudioParameterFloat>("strength", "Amount",
         juce::NormalisableRange<float>(0.0f, 1.0f), 0.5f, percent));
     result.push_back(std::make_unique<juce::AudioParameterChoice>("target_mode", "Target",
         juce::StringArray { "Auto", "Manual" }, 0));
@@ -97,6 +100,23 @@ juce::AudioProcessorValueTreeState::ParameterLayout BeatVolumetricAudioProcessor
                     return juce::jlimit(-24.0f, 24.0f, text.getFloatValue());
                 }));
     };
+    // Length is the everyday timing control; Timing = Custom hands over to Hold/Release.
+    result.push_back(std::make_unique<juce::AudioParameterFloat>("length", "Length",
+        juce::NormalisableRange<float>(0.0f, 1.0f), beat::leveler::LengthMacro::defaultLength,
+        juce::AudioParameterFloatAttributes()
+            .withStringFromValueFunction([](float value, int)
+            {
+                return juce::String(juce::roundToInt(beat::leveler::LengthMacro::holdMs(value))) + " ms";
+            })
+            .withValueFromStringFunction([](const juce::String& text)
+            {
+                const auto hold = juce::jlimit(beat::leveler::LengthMacro::shortestHoldMs,
+                                               beat::leveler::LengthMacro::longestHoldMs, text.getFloatValue());
+                return std::log(hold / beat::leveler::LengthMacro::shortestHoldMs)
+                       / std::log(beat::leveler::LengthMacro::longestHoldMs / beat::leveler::LengthMacro::shortestHoldMs);
+            })));
+    result.push_back(std::make_unique<juce::AudioParameterChoice>("timing", "Timing",
+        juce::StringArray { "From Length", "Custom" }, 0));
     result.push_back(trim("input_gain_db", "Input"));
     result.push_back(trim("output_gain_db", "Output"));
     return { result.begin(), result.end() };
@@ -180,8 +200,8 @@ void BeatVolumetricAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
         mixParameter != nullptr ? mixParameter->load(std::memory_order_relaxed) : 1.0f,
         6.0f,
         12.0f,
-        holdParameter != nullptr ? holdParameter->load(std::memory_order_relaxed) : 120.0f,
-        releaseParameter != nullptr ? releaseParameter->load(std::memory_order_relaxed) : 8.0f,
+        effectiveHoldMs(),
+        effectiveReleaseMs(),
         releaseCurveParameter != nullptr && releaseCurveParameter->load(std::memory_order_relaxed) > 0.5f
             ? beat::leveler::ReleaseCurve::curved
             : beat::leveler::ReleaseCurve::linear,
@@ -244,6 +264,35 @@ void BeatVolumetricAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
     events.fill({});
 }
 
+namespace
+{
+
+bool customTiming(const std::atomic<float>* timing) noexcept
+{
+    return timing != nullptr && timing->load(std::memory_order_relaxed) > 0.5f;
+}
+
+float lengthValue(const std::atomic<float>* length) noexcept
+{
+    return length != nullptr ? length->load(std::memory_order_relaxed) : beat::leveler::LengthMacro::defaultLength;
+}
+
+} // namespace
+
+float BeatVolumetricAudioProcessor::effectiveHoldMs() const noexcept
+{
+    if (customTiming(timingParameter))
+        return holdParameter != nullptr ? holdParameter->load(std::memory_order_relaxed) : 120.0f;
+    return beat::leveler::LengthMacro::holdMs(lengthValue(lengthParameter));
+}
+
+float BeatVolumetricAudioProcessor::effectiveReleaseMs() const noexcept
+{
+    if (customTiming(timingParameter))
+        return releaseParameter != nullptr ? releaseParameter->load(std::memory_order_relaxed) : 8.0f;
+    return beat::leveler::LengthMacro::releaseMs(lengthValue(lengthParameter));
+}
+
 juce::AudioProcessorEditor* BeatVolumetricAudioProcessor::createEditor()
 {
     return new BeatVolumetricAudioProcessorEditor(*this);
@@ -256,8 +305,23 @@ void BeatVolumetricAudioProcessor::getStateInformation(juce::MemoryBlock& destin
 
 void BeatVolumetricAudioProcessor::setStateInformation(const void* data, int size)
 {
-    if (auto xml = getXmlFromBinary(data, size); xml != nullptr && xml->hasTagName(parameters.state.getType()))
-        parameters.replaceState(juce::ValueTree::fromXml(*xml));
+    auto xml = getXmlFromBinary(data, size);
+    if (xml == nullptr || !xml->hasTagName(parameters.state.getType()))
+        return;
+    auto tree = juce::ValueTree::fromXml(*xml);
+    const auto timing = tree.getChildWithProperty("id", "timing");
+    const auto hold = tree.getChildWithProperty("id", "hold_ms");
+    const auto release = tree.getChildWithProperty("id", "release_ms");
+    if (state_migration::opensInCustomTiming(timing.isValid(),
+                                             hold.isValid(), static_cast<float>(hold.getProperty("value", 120.0)),
+                                             release.isValid(), static_cast<float>(release.getProperty("value", 8.0))))
+    {
+        juce::ValueTree custom("PARAM");
+        custom.setProperty("id", "timing", nullptr);
+        custom.setProperty("value", 1.0, nullptr);
+        tree.appendChild(custom, nullptr);
+    }
+    parameters.replaceState(tree);
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

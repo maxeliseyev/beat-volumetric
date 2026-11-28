@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0
+
+- Two main knobs: Amount (how far hits move towards the middle, the former Strength; same `strength` ID) and Length (how much of each hit is corrected, from the attack only to the whole hit). Length sets Hold (30-300 ms) and Release (Hold / 15) together; the default gives the previous 120 ms / 8 ms. New parameter ID `length`.
+- Target, Level, Hold, Release, Release curve and Detect from move into a collapsible Advanced panel. A new Timing choice (`timing`: From Length / Custom) decides whether Length or the Hold/Release sliders are in effect; touching Length switches back to From Length.
+- Sessions saved before 0.12.0 with Hold or Release moved off their defaults open in Custom, so they sound as before.
+
 ## 0.11.0
 
 - In Gain and Out Gain knobs (-24 to +24 dB, default 0, double-click for 0). Input gain comes before the leveler, so it changes what the detector, the meters and the Level see; Output gain comes after the leveler and Dry/Wet, to match the result back to the session. Both glide over 20 ms so a moved knob does not click. New parameter IDs `input_gain_db` and `output_gain_db`; older sessions open at 0 dB.

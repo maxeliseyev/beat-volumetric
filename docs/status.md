@@ -4,8 +4,8 @@
 
 ## Branch
 
-`feat/input-output-gain` поверх `feat/editor-design` (PR #13, ещё не влит).
-VERSION 0.11.0. PR #12 `docs/remove-rtk` влит. Не влита старая ветка
+`feat/macro-controls` поверх `feat/input-output-gain` и `feat/editor-design`
+(PR #13, ещё не влит); PR Amount + Length открыт с базой `feat/input-output-gain`. VERSION 0.12.0. PR #12 `docs/remove-rtk` влит. Не влита старая ветка
 `feat/real-kit-manifest` (сентябрь, конфликтует с `main`).
 
 ## Now
@@ -20,6 +20,10 @@ VERSION 0.11.0. PR #12 `docs/remove-rtk` влит. Не влита старая 
   слайдеры со значением справа от шкалы, сегментные кнопки вместо выпадающих списков, метры
   INPUT/OUTPUT (peak/RMS, удержание пика) и GAIN текущего удара, осциллограф IN/OUT
   на два такта в одной панели, нижняя строка: удары, пик, разброс.
+- 0.12.0 — главные ручки Amount (`strength`) и Length (`length`, задаёт Hold и
+  Release через `LengthMacro`). Target/Level, Hold/Release, Timing (From Length /
+  Custom), Curve и Detect from — в панели Advanced (окно 980×640, открытое — 980×826).
+  Старые сессии со сдвинутыми Hold/Release открываются в Custom.
 - 0.11.0 — ручки In Gain и Out Gain (±24 dB) под метрами INPUT и OUTPUT.
   `GainStage` в DSP: общий для каналов коэффициент, переход 20 мс в отсчётах,
   результат не зависит от разбиения на блоки. Input — до левелера, Output — после
@@ -30,12 +34,22 @@ VERSION 0.11.0. PR #12 `docs/remove-rtk` влит. Не влита старая 
 
 ## Next
 
-Прослушать 0.11.0 в DAW: In Gain меняет срабатывание и цель, Out Gain только
+Прослушать 0.12.0 в DAW: хватает ли Amount и Length без Advanced, слышно ли,
+что меняет Length на хвосте; старый проект открывается в Custom и звучит как раньше.
+Из 0.11.0: In Gain меняет срабатывание и цель, Out Gain только
 громкость выхода, оба без щелчков при вращении. Также с реальным сигналом: метры INPUT/OUTPUT и GAIN двигаются
 вместе с ударами, переключение Auto/Manual меняет слайдер Level, сегменты
 сохраняются и автоматизируются, ввод значения по клику на число работает.
 
 ## Проверено
+
+- 0.12.0: `make CONFIG=debug test` — 2/2, включая `test_length_macro.cpp` (границы,
+  монотонность, умолчание 120/8 мс, clamp и NaN) и `test_state_migration.cpp`.
+  Скриншоты Standalone: свёрнутая и раскрытая панель Advanced. Сохранённое
+  состояние Standalone с Hold 156 мс открылось в Custom — миграция сработала.
+  Клики по кнопке Advanced и ручкам вживую и звук в DAW не проверены.
+- 0.12.0 Release VST3/AU/Standalone собраны; локальный ad-hoc DMG
+  `dist/Beat Volumetric 0.12.0 (local).dmg` (без нотаризации, только для этого Mac).
 
 - 0.11.0: `make CONFIG=debug test` — 2/2, включая `tests/test_gain_stage.cpp`:
   0 dB бит-в-бит, достижение цели за 20 мс, монотонный переход, один gain на оба
