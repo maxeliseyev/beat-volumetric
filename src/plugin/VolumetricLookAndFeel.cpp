@@ -60,6 +60,8 @@ VolumetricLookAndFeel::VolumetricLookAndFeel()
 juce::Slider::SliderLayout VolumetricLookAndFeel::getSliderLayout(juce::Slider& slider)
 {
     // The value is a readout beside the track, not a control on top of it.
+    if (slider.isRotary())
+        return LookAndFeel_V4::getSliderLayout(slider);
     juce::Slider::SliderLayout layout;
     auto bounds = slider.getLocalBounds();
     if (slider.getTextBoxPosition() != juce::Slider::NoTextBox)
@@ -113,6 +115,53 @@ void VolumetricLookAndFeel::drawLinearSlider(juce::Graphics& graphics, int x, in
     graphics.fillRect(juce::Rectangle<float>(sliderPos - 1.0f, centreY - 6.0f, 2.0f, 12.0f));
 }
 
+void VolumetricLookAndFeel::drawRotarySlider(juce::Graphics& graphics, int x, int y, int width, int height,
+                                             float sliderPos, float startAngle, float endAngle, juce::Slider& slider)
+{
+    using namespace volumetric::theme;
+    const auto& properties = slider.getProperties();
+    const auto inactive = static_cast<bool>(properties.getWithDefault("inactive", false));
+    const auto colour = inactive ? dim
+                                 : static_cast<bool>(properties.getWithDefault("output", false)) ? amber : accent;
+    const auto fromStart = static_cast<bool>(properties.getWithDefault("fromStart", false));
+    const auto bounds = juce::Rectangle<int>(x, y, width, height).toFloat().reduced(4.0f);
+    const auto radius = std::min(bounds.getWidth(), bounds.getHeight()) * 0.5f;
+    const auto centre = bounds.getCentre();
+    const auto angle = startAngle + sliderPos * (endAngle - startAngle);
+    const auto middle = (startAngle + endAngle) * 0.5f;
+    const auto arcRadius = radius - 2.0f;
+
+    juce::Path track;
+    track.addCentredArc(centre.x, centre.y, arcRadius, arcRadius, 0.0f, startAngle, endAngle, true);
+    graphics.setColour(rule);
+    graphics.strokePath(track, juce::PathStrokeType(3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
+
+    // The lit arc starts at unity (top), so cut and boost read at a glance.
+    juce::Path value;
+    const auto origin = fromStart ? startAngle : middle;
+    value.addCentredArc(centre.x, centre.y, arcRadius, arcRadius, 0.0f, std::min(origin, angle), std::max(origin, angle), true);
+    graphics.setColour(colour);
+    graphics.strokePath(value, juce::PathStrokeType(3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
+
+    const auto body = radius - 8.0f;
+    graphics.setColour(faint);
+    graphics.fillEllipse(centre.x - body, centre.y - body, body * 2.0f, body * 2.0f);
+    graphics.setColour(rule);
+    graphics.drawEllipse(centre.x - body, centre.y - body, body * 2.0f, body * 2.0f, 1.0f);
+
+    const auto tip = centre.getPointOnCircumference(body - 3.0f, angle);
+    const auto base = centre.getPointOnCircumference(body * 0.35f, angle);
+    graphics.setColour(inactive ? dim : text);
+    graphics.drawLine({ base, tip }, std::max(2.0f, radius * 0.05f));
+
+    if (!fromStart)
+    {
+        graphics.setColour(dim);
+        const auto tick = centre.getPointOnCircumference(radius + 1.0f, middle);
+        graphics.fillRect(tick.x - 0.5f, tick.y - 3.0f, 1.0f, 3.0f);
+    }
+}
+
 void VolumetricLookAndFeel::drawLabel(juce::Graphics& graphics, juce::Label& label)
 {
     using namespace volumetric::theme;
@@ -123,11 +172,19 @@ void VolumetricLookAndFeel::drawLabel(juce::Graphics& graphics, juce::Label& lab
         return;
     }
 
+    if (static_cast<bool>(slider->getProperties().getWithDefault("inactive", false)))
+    {
+        graphics.setColour(amber);
+        graphics.setFont(labelFont(11.0f));
+        graphics.drawText("CUSTOM", label.getLocalBounds(), juce::Justification::centred, false);
+        return;
+    }
     if (!label.isBeingEdited())
     {
         graphics.setColour(follows(*slider) ? amber : text);
         graphics.setFont(readoutFont(15.0f));
-        graphics.drawText(label.getText(), label.getLocalBounds(), juce::Justification::centredRight, false);
+        graphics.drawText(label.getText(), label.getLocalBounds(),
+                          slider->isRotary() ? juce::Justification::centred : juce::Justification::centredRight, false);
     }
 }
 

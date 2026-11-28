@@ -1,5 +1,7 @@
 #pragma once
 
+#include "dsp/GainStage.h"
+#include "dsp/LengthMacro.h"
 #include "dsp/StreamingLeveler.h"
 #include "HitScope.h"
 #include "HitTelemetry.h"
@@ -40,6 +42,9 @@ public:
     float lastPeakDbfs() const noexcept { return lastPeak.load(); }
     float lastGainDb() const noexcept { return gain.load(); }
     float lastConfidence() const noexcept { return confidence.load(); }
+    // Hold and Release in use: from Length, or the Custom values.
+    float effectiveHoldMs() const noexcept;
+    float effectiveReleaseMs() const noexcept;
     std::size_t copyHits(HitTelemetrySample* destination, std::size_t count) const noexcept
     {
         return hitTelemetry.copy(destination, count);
@@ -58,6 +63,8 @@ private:
 
     juce::AudioProcessorValueTreeState parameters;
     beat::leveler::StreamingLeveler leveler;
+    beat::leveler::GainStage inputGain;
+    beat::leveler::GainStage outputGain;
     std::array<beat::leveler::OnsetEvent, 32> events {};
     std::array<beat::leveler::HitMeasurement, 32> measurements {};
     std::atomic<std::uint64_t> hitCount { 0 };
@@ -79,5 +86,9 @@ private:
     std::atomic<float>* modeParameter = nullptr;
     std::atomic<float>* sourceParameter = nullptr;
     std::atomic<float>* mixParameter = nullptr;
+    std::atomic<float>* lengthParameter = nullptr;
+    std::atomic<float>* timingParameter = nullptr;
+    std::atomic<float>* inputGainParameter = nullptr;
+    std::atomic<float>* outputGainParameter = nullptr;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BeatVolumetricAudioProcessor)
 };

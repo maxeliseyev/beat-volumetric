@@ -28,28 +28,37 @@ private:
     };
 
     void timerCallback() override;
+    void paintStatus(juce::Graphics&);
     void showManualTarget(bool manual);
+    void showCustomTiming(bool custom);
+    void setAdvancedOpen(bool open);
     std::unique_ptr<ChoiceSegments> segments(const juce::String& id, const juce::StringArray& captions);
 
     BeatVolumetricAudioProcessor& volumetricProcessor;
     VolumetricLookAndFeel lookAndFeel;
     juce::TooltipWindow tooltips { this, 600 };
 
-    juce::Slider strength, targetLevel, autoLevel, hold, release, mix;
-    std::unique_ptr<ChoiceSegments> targetMode, releaseCurve, levelingMode, detectSource;
+    juce::Slider amount, length, targetLevel, autoLevel, hold, release, followHold, followRelease, mix, inputTrim, outputTrim;
+    std::unique_ptr<ChoiceSegments> targetMode, timingMode, releaseCurve, levelingMode, detectSource;
+    juce::TextButton advancedButton;
     LevelMeter inputMeter { "INPUT", volumetric::theme::accent, false };
     LevelMeter outputMeter { "OUTPUT", volumetric::theme::amber, true };
     GainMeter gainMeter;
     ScopeView scope;
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> strengthAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> lengthAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> targetAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> holdAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> releaseAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> mixAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> inputTrimAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> outputTrimAttachment;
 
     std::vector<Caption> captions;
-    juce::Rectangle<int> headerArea, sectionArea, statusArea, levelCaptionArea, levelLegendArea;
+    juce::Rectangle<int> headerArea, sectionArea, statusArea, levelCaptionArea, levelLegendArea, advancedRuleArea;
     juce::String statusText, hitsText, peakText, spreadText;
     bool manualTarget = false;
+    bool customTiming = false;
+    bool advancedOpen = false;
 };

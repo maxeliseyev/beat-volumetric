@@ -41,6 +41,8 @@ public:
     void drawLinearSlider(juce::Graphics&, int x, int y, int width, int height,
                           float sliderPos, float minSliderPos, float maxSliderPos,
                           juce::Slider::SliderStyle, juce::Slider&) override;
+    void drawRotarySlider(juce::Graphics&, int x, int y, int width, int height, float sliderPos,
+                          float startAngle, float endAngle, juce::Slider&) override;
     void drawLabel(juce::Graphics&, juce::Label&) override;
     void fillTextEditorBackground(juce::Graphics&, int width, int height, juce::TextEditor&) override;
     void drawTextEditorOutline(juce::Graphics&, int width, int height, juce::TextEditor&) override;
