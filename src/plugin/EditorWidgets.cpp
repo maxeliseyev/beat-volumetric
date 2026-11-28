@@ -209,8 +209,8 @@ void GainMeter::paint(juce::Graphics& graphics)
     using namespace volumetric::theme;
     auto area = getLocalBounds();
     graphics.setColour(text);
-    graphics.setFont(labelFont(13.0f));
-    graphics.drawText("GAIN", area.removeFromTop(20), juce::Justification::centred);
+    graphics.setFont(labelFont(11.0f));
+    graphics.drawText("HIT GAIN", area.removeFromTop(20), juce::Justification::centred);
     graphics.setFont(readoutFont(11.5f));
     graphics.setColour(std::abs(shownDb) < 0.05f ? dim : amber);
     graphics.drawText((shownDb > 0.05f ? "+" : "") + juce::String(shownDb, 1), area.removeFromTop(16),

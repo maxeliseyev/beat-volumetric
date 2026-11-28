@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dsp/GainStage.h"
 #include "dsp/StreamingLeveler.h"
 #include "HitScope.h"
 #include "HitTelemetry.h"
@@ -58,6 +59,8 @@ private:
 
     juce::AudioProcessorValueTreeState parameters;
     beat::leveler::StreamingLeveler leveler;
+    beat::leveler::GainStage inputGain;
+    beat::leveler::GainStage outputGain;
     std::array<beat::leveler::OnsetEvent, 32> events {};
     std::array<beat::leveler::HitMeasurement, 32> measurements {};
     std::atomic<std::uint64_t> hitCount { 0 };
@@ -79,5 +82,7 @@ private:
     std::atomic<float>* modeParameter = nullptr;
     std::atomic<float>* sourceParameter = nullptr;
     std::atomic<float>* mixParameter = nullptr;
+    std::atomic<float>* inputGainParameter = nullptr;
+    std::atomic<float>* outputGainParameter = nullptr;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BeatVolumetricAudioProcessor)
 };

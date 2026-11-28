@@ -88,7 +88,22 @@ BeatVolumetricAudioProcessorEditor::BeatVolumetricAudioProcessorEditor(BeatVolum
     autoLevel.setTextBoxIsEditable(false);
     autoLevel.setInterceptsMouseClicks(false, false);
 
+    for (auto* trim : { &inputTrim, &outputTrim })
+    {
+        trim->setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+        trim->setTextBoxStyle(juce::Slider::TextBoxBelow, false, 80, 18);
+        trim->setRotaryParameters(juce::degreesToRadians(225.0f), juce::degreesToRadians(495.0f), true);
+        trim->setDoubleClickReturnValue(true, 0.0);
+        trim->setScrollWheelEnabled(true);
+        addAndMakeVisible(*trim);
+    }
+    outputTrim.getProperties().set("output", true);
+    inputTrim.setTooltip("Input gain before the leveler, in dB. It changes what the detector and the Level see. Double-click for 0 dB.");
+    outputTrim.setTooltip("Output gain after the leveler, in dB, to match the result to the session. Double-click for 0 dB.");
+
     auto& state = volumetricProcessor.state();
+    inputTrimAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, "input_gain_db", inputTrim);
+    outputTrimAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, "output_gain_db", outputTrim);
     strengthAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, "strength", strength);
     targetAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, "target_dbfs", targetLevel);
     holdAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, "hold_ms", hold);
@@ -231,11 +246,21 @@ void BeatVolumetricAudioProcessorEditor::resized()
     headerArea = area.removeFromTop(headerHeight);
     area.reduce(16, 14);
 
-    inputMeter.setBounds(area.removeFromLeft(96));
+    captions.clear();
+    auto placeMeter = [&](juce::Rectangle<int> column, LevelMeter& meter, juce::Slider& trim, const juce::String& name)
+    {
+        auto knob = column.removeFromBottom(108);
+        knob.removeFromTop(10);
+        captions.push_back({ knob.removeFromTop(16), name });
+        trim.setBounds(knob.withSizeKeepingCentre(84, knob.getHeight()));
+        meter.setBounds(column);
+    };
+    placeMeter(area.removeFromLeft(96), inputMeter, inputTrim, "IN GAIN");
     area.removeFromLeft(18);
-    outputMeter.setBounds(area.removeFromRight(96));
+    auto outputColumn = area.removeFromRight(96);
+    placeMeter(outputColumn, outputMeter, outputTrim, "OUT GAIN");
     area.removeFromRight(8);
-    gainMeter.setBounds(area.removeFromRight(56));
+    gainMeter.setBounds(area.removeFromRight(56).withTrimmedBottom(108));
     area.removeFromRight(18);
 
     statusArea = area.removeFromBottom(26);
@@ -243,7 +268,6 @@ void BeatVolumetricAudioProcessorEditor::resized()
     sectionArea = area.removeFromTop(22);
     area.removeFromTop(4);
 
-    captions.clear();
     const auto columnGap = 36;
     const auto columnWidth = (area.getWidth() - columnGap) / 2;
     auto placeCell = [&](juce::Rectangle<int> cell, const juce::String& name, juce::Slider* slider)

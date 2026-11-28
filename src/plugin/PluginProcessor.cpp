@@ -24,6 +24,8 @@ BeatVolumetricAudioProcessor::BeatVolumetricAudioProcessor()
     modeParameter = parameters.getRawParameterValue("mode");
     sourceParameter = parameters.getRawParameterValue("detect_source");
     mixParameter = parameters.getRawParameterValue("mix");
+    inputGainParameter = parameters.getRawParameterValue("input_gain_db");
+    outputGainParameter = parameters.getRawParameterValue("output_gain_db");
 }
 
 juce::AudioProcessor::BusesProperties BeatVolumetricAudioProcessor::buses()
@@ -79,6 +81,24 @@ juce::AudioProcessorValueTreeState::ParameterLayout BeatVolumetricAudioProcessor
         juce::StringArray { "Stereo", "Mid", "Peak" }, 0));
     result.push_back(std::make_unique<juce::AudioParameterFloat>("mix", "Dry/Wet",
         juce::NormalisableRange<float>(0.0f, 1.0f), 1.0f, percent));
+    // Trims around the leveler: Input sets what the detector and meter see,
+    // Output matches the leveled result back to the session.
+    const auto trim = [](const juce::String& id, const juce::String& name)
+    {
+        return std::make_unique<juce::AudioParameterFloat>(id, name,
+            juce::NormalisableRange<float>(-24.0f, 24.0f, 0.1f), 0.0f,
+            juce::AudioParameterFloatAttributes()
+                .withStringFromValueFunction([](float value, int)
+                {
+                    return (value > 0.05f ? "+" : "") + juce::String(value, 1) + " dB";
+                })
+                .withValueFromStringFunction([](const juce::String& text)
+                {
+                    return juce::jlimit(-24.0f, 24.0f, text.getFloatValue());
+                }));
+    };
+    result.push_back(trim("input_gain_db", "Input"));
+    result.push_back(trim("output_gain_db", "Output"));
     return { result.begin(), result.end() };
 }
 
@@ -90,6 +110,10 @@ void BeatVolumetricAudioProcessor::prepareToPlay(double sampleRate, int)
     hitScope.prepare(sampleRate, leveler.latencySamples());
     inputLevels.reset();
     outputLevels.reset();
+    inputGain.prepare(sampleRate);
+    outputGain.prepare(sampleRate);
+    inputGain.reset(inputGainParameter != nullptr ? inputGainParameter->load(std::memory_order_relaxed) : 0.0f);
+    outputGain.reset(outputGainParameter != nullptr ? outputGainParameter->load(std::memory_order_relaxed) : 0.0f);
     inputCounter = 0;
     setLatencySamples(static_cast<int>(leveler.latencySamples()));
 }
@@ -138,6 +162,9 @@ void BeatVolumetricAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
     const auto inputChannels = getTotalNumInputChannels();
     if (inputChannels > 0 && sampleCount > 0)
     {
+        inputGain.process(buffer.getArrayOfWritePointers(), static_cast<std::size_t>(inputChannels),
+                          static_cast<std::size_t>(sampleCount),
+                          inputGainParameter != nullptr ? inputGainParameter->load(std::memory_order_relaxed) : 0.0f);
         hitScope.noteDry(buffer.getReadPointer(0),
                          inputChannels > 1 ? buffer.getReadPointer(1) : nullptr,
                          static_cast<std::size_t>(sampleCount),
@@ -200,6 +227,9 @@ void BeatVolumetricAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
                 }
             }
         }
+        outputGain.process(buffer.getArrayOfWritePointers(), static_cast<std::size_t>(inputChannels),
+                           static_cast<std::size_t>(sampleCount),
+                           outputGainParameter != nullptr ? outputGainParameter->load(std::memory_order_relaxed) : 0.0f);
         hitScope.noteWet(buffer.getReadPointer(0),
                          inputChannels > 1 ? buffer.getReadPointer(1) : nullptr,
                          static_cast<std::size_t>(sampleCount),

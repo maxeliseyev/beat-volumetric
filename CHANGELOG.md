@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.0
+
+- In Gain and Out Gain knobs (-24 to +24 dB, default 0, double-click for 0). Input gain comes before the leveler, so it changes what the detector, the meters and the Level see; Output gain comes after the leveler and Dry/Wet, to match the result back to the session. Both glide over 20 ms so a moved knob does not click. New parameter IDs `input_gain_db` and `output_gain_db`; older sessions open at 0 dB.
+- The centre meter is labelled HIT GAIN to tell it apart from the two knobs.
+
 ## 0.10.0
 
 - New editor design: a dark instrument panel with mint for what you set and amber for what the plugin changes. Horizontal sliders show their value as a plain readout to the right of the track (click it to type a value); Target, Mode, Detect from and Release curve are segmented buttons.
