@@ -63,8 +63,6 @@ make CONFIG=debug test
 make bench           # синтетический WAV и CSV в новой папке build/release/bench/
 ```
 
-В окружении Codex запускать эти команды через `rtk proxy`, например
-`rtk proxy make debug`. Для обычной разработки RTK не является зависимостью.
 Makefile — обёртка над `cmake --preset debug|release`, `cmake --build --preset ...`
 и `ctest --preset ...`. Артефакты находятся в `build/debug` и `build/release`.
 Версия проекта берётся из [VERSION](VERSION), изменения — в [CHANGELOG.md](CHANGELOG.md).

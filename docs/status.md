@@ -53,28 +53,28 @@
 - Прослушивание инженера на реальной drum-записи до этой правки: в Auto центральная
   ручка Target не влияет на звук, плато 30 мс не слышно, осциллограф входа без
   пары до/после не читается.
-- После отделения окна: `rtk proxy make CONFIG=debug test` — 2/2 CTest. Коэффициент
+- После отделения окна: `make CONFIG=debug test` — 2/2 CTest. Коэффициент
   держится после 30 мс измерения при окне 120 мс, на том же месте равен единице при
   окне 20 мс и возвращается к единице после окна 40 мс. Debug пересобрал AU, VST3
   и Standalone. Повторное прослушивание в DAW ещё не сделано.
 - После замены осциллографа: фейдеры Strength/Level, цель Auto на отдельном
   неперетаскиваемом фейдере, история gain change вместо бегущей волны входа.
   Повторное прослушивание в DAW ещё не сделано.
-- `rtk proxy make release-dmg` для 0.5.0: Developer ID Application
+- `make release-dmg` для 0.5.0: Developer ID Application
   Maxim Eliseyev (PK2473XF3P). Notary принял архив бандлов
   `7376927a-2d5b-4f7b-acc1-88f23c1bc63e` и DMG `2d778515-550c-4316-acf1-5c1e4092a8ce`.
   Stapler и Gatekeeper: `source=Notarized Developer ID` для app и DMG.
   Файл `dist/Beat Volumetric 0.5.0.dmg` (9.3 MB). В бандле CFBundleShortVersionString
   0.5.0. В DAW эта сборка ещё не слушалась.
-- `rtk proxy make release-dmg` для 0.6.0: осциллограф на два такта. Notary принял
+- `make release-dmg` для 0.6.0: осциллограф на два такта. Notary принял
   архив бандлов `e7d46da0-73e0-4395-949d-3209434d7a4e` и DMG
   `58fe452a-0b3d-4527-af15-4a43d5ef3043`. Stapler и Gatekeeper:
   `source=Notarized Developer ID`. Файл `dist/Beat Volumetric 0.6.0.dmg` (9.3 MB).
   В DAW эта сборка ещё не слушалась.
 
 - macOS, AppleClang 21.0.0, CMake 4.1.2, Ninja 1.13.1.
-- `rtk proxy make debug`: DSP/Catch2 и интеграционный CLI — 2/2 CTest-прогона.
-- `rtk proxy make all bench`: Release, те же 2/2 прогона и пример WAV/CSV.
+- `make debug`: DSP/Catch2 и интеграционный CLI — 2/2 CTest-прогона.
+- `make all bench`: Release, те же 2/2 прогона и пример WAV/CSV.
 - Отдельная конфигурация с `BUILD_TESTING=OFF`, `BEAT_LEVELER_BUILD_TOOLS=OFF`
   и `FETCHCONTENT_FULLY_DISCONNECTED=ON` собрала ядро без внешних зависимостей.
 - Повторное чтение float32 WAV сохраняет сэмплы точно; отчёт даёт max_abs_error=0.
@@ -85,20 +85,20 @@
   отсчёты, одинаковый результат при блоках 1 и 127/511/64, latency 56 мс округляется
   в 2688 отсчётов при 48 kHz и 2470 при 44.1 kHz.
 - Реальный материал, DSP левелинга и DAW пока не проверялись: их реализация впереди.
-- На ветке PR 03: `rtk proxy make debug` — 2/2 CTest. Синтетический runner при
+- На ветке PR 03: `make debug` — 2/2 CTest. Синтетический runner при
   48 kHz фиксирует четыре события и четыре завершённых измерения и даёт одинаковый
   результат для блоков `1` и `127,1,511`; противофазный stereo не отменяет события.
-- На этой же ветке `rtk proxy make all bench` проходит Release CTest 2/2 и создаёт
+- На этой же ветке `make all bench` проходит Release CTest 2/2 и создаёт
   WAV/CSV с четырьмя synthetic `detected_hit`; отдельная `BUILD_TESTING=OFF`,
   `BEAT_LEVELER_BUILD_TOOLS=OFF`, `FETCHCONTENT_FULLY_DISCONNECTED=ON` конфигурация
   собирает новое DSP-ядро без внешних зависимостей.
 - После `126f114`: matcher `DetectionMetrics` покрыт synthetic-тестом на matching,
   false positive/negative, timing и level error; `BEAT_LEVELER_REAL_KIT_DIR` в
   текущем окружении не задан, поэтому реальный прогон не запускался.
-- На `feat/realtime-gain-leveler`: `rtk proxy make debug` — 2/2 CTest; Debug
+- На `feat/realtime-gain-leveler`: `make debug` — 2/2 CTest; Debug
   собирает AU, VST3 и Standalone. DSP-тесты проверяют unity с lookahead, общий
   stereo gain и одинаковый результат при блоках `1` и `127,1,511`.
-- После исправления UI: `rtk proxy make debug` — 2/2 CTest; Debug-сборка
+- После исправления UI: `make debug` — 2/2 CTest; Debug-сборка
   пересобирает Editor/Processor и повторно подписывает AU, VST3 и Standalone.
   Визуально необходимо подтвердить новую раскладку в Reaper после повторного
   сканирования/загрузки bundle.
