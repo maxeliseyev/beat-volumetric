@@ -3,6 +3,7 @@
 #include "dsp/StreamingLeveler.h"
 #include "HitScope.h"
 #include "HitTelemetry.h"
+#include "LevelTap.h"
 
 #include <array>
 #include <atomic>
@@ -48,6 +49,8 @@ public:
         return hitScope.copyFrame(destination);
     }
     std::int64_t lastOnsetSample() const noexcept { return onsetSample.load(); }
+    LevelTap::Reading takeInputLevels() noexcept { return inputLevels.take(); }
+    LevelTap::Reading takeOutputLevels() noexcept { return outputLevels.take(); }
 
 private:
     static BusesProperties buses();
@@ -64,6 +67,8 @@ private:
     std::atomic<std::int64_t> onsetSample { -1 };
     HitTelemetry hitTelemetry;
     HitScope hitScope;
+    LevelTap inputLevels;
+    LevelTap outputLevels;
     std::int64_t inputCounter = 0;
     std::atomic<float>* strengthParameter = nullptr;
     std::atomic<float>* targetModeParameter = nullptr;

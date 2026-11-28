@@ -1,43 +1,46 @@
 # Текущий статус
 
-Обновлено: 2026-10-05.
+Обновлено: 2026-11-28.
 
 ## Branch
 
-`feat/hold-release-and-scope-lanes`, от `feat/application-window-and-hit-scope`
-(там же осциллограф из #9, которого ещё нет в `main`). VERSION 0.9.0.
+`feat/editor-design` от `main` (0.9.0, PR #11). VERSION 0.10.0. Открыт отдельный
+PR #12 `docs/remove-rtk` (убирает упоминания rtk). Не влита старая ветка
+`feat/real-kit-manifest` (сентябрь, конфликтует с `main`).
 
 ## Now
 
-- C++20/CMake Debug/Release, Makefile, VERSION 0.6.0 и changelog.
 - Автономный `beat_leveler_dsp`: потоковые spectral-flux detector, level meter и
   `StreamingLeveler` для mono/stereo с общей 56 ms lookahead latency.
-- Синтетические удары с эталонными onset/peak; WAV runner и CSV измеренного выхода.
-- Catch2-тесты DSP/стенда и интеграционный CLI-прогон без GUI.
-- Потоковый контракт событий, latency-бюджет, кольцевой delay line и базовый gain law
-  реализованы без выделений в audio callback.
-- Development AU/VST3/Standalone подключены к DSP через JUCE. Strength и Level —
-  вертикальные фейдеры. В Auto фейдер Level показывает цель (середину недавних
-  ударов) и не двигается вручную. Hold задаёт, сколько удар держит коэффициент
-  (120 мс, отдельно от 30 мс измерения); Release и Curve — возврат к единице
-  (8 мс, линейный или raised-cosine). Параметр `window_ms` снят. Mode (`mode`): Both, Cut loud (только вниз) или Lift quiet
-  (только вверх); цель Auto не зависит от режима.
-  Detect from (`detect_source`): Stereo (по умолчанию), Mid или Peak — по какому
-  сигналу детектор и измеритель ищут и меряют удары; gain общий на оба канала.
-  Mid гасит противофазный удар, это описано в подсказке. Прибор — два такта
-  без прокрутки в двух отдельных панелях: INPUT и жёлтый OUTPUT. Рядом число разброса.
-- Добавлен `scripts/package-macos.sh`: Developer ID signing, Hardened Runtime,
-  notarization/stapling вложенных bundles и подписанный DMG; Makefile получил
-  `app` и `release-dmg`.
+- Development AU/VST3/Standalone на JUCE. Параметры: Strength, Target (Auto/Manual),
+  Level, Hold (120 мс), Release (8 мс) и Curve, Mode (Both/Cut loud/Lift quiet),
+  Detect from (Stereo/Mid/Peak), Dry/Wet. ID параметров не менялись.
+- 0.10.0 — собственный дизайн редактора 980×640: тёмная приборная панель, мятный —
+  настройки и вход, янтарный — то, что меняет плагин, и выход. Горизонтальные
+  слайдеры со значением справа от шкалы, сегментные кнопки вместо выпадающих списков, метры
+  INPUT/OUTPUT (peak/RMS, удержание пика) и GAIN текущего удара, осциллограф IN/OUT
+  на два такта в одной панели, нижняя строка: удары, пик, разброс.
+- Метры читают `LevelTap`: аудиопоток копит peak и энергию в атомиках без выделений,
+  редактор забирает и обнуляет их 30 раз в секунду.
+- `scripts/package-macos.sh` и `make release-dmg` для подписанного DMG.
 
 ## Next
 
-На той же записи открыть `dist/Beat Volumetric 0.6.0.dmg` и проверить
-осциллограф: два такта, сверху вход, снизу выход, волна не бежит лентой.
-В Auto фейдер Level сам встаёт на цель. Затем Strength 50% и 100%, Hold
-40 мс и 120 мс, Release 8 и 60 мс, Linear и Curved. Подавление транзиентов отдельным режимом не добавлять.
+Прослушать 0.10.0 в DAW с реальным сигналом: метры INPUT/OUTPUT и GAIN двигаются
+вместе с ударами, переключение Auto/Manual меняет слайдер Level, сегменты
+сохраняются и автоматизируются, ввод значения по клику на число работает.
 
 ## Проверено
+
+- 0.10.0: `make CONFIG=debug test` — 2/2, включая тест `LevelTap` (peak/RMS по
+  каналам, одинаковый результат при разбиении блока, сброс при чтении, тишина без
+  NaN). Standalone собран на этой машине (AppleClang 17, CMake 4.5.1, Ninja 1.13.2),
+  скриншот окна подтверждает раскладку. Без входного сигнала: движение метров,
+  клики по сегментам и ввод значений вживую не проверены; в DAW не открывался.
+- 0.10.0 Release: VST3/AU/Standalone (arm64) собраны, `codesign --verify --strict`
+  проходит. На этой машине нет Developer ID, поэтому `make app` не подходит; DMG
+  `dist/Beat Volumetric 0.10.0 (local).dmg` собран вручную с ad-hoc подписью, без
+  нотаризации — только для установки на этом Mac. В Reaper ещё не проверен.
 
 - 0.9.0: `make CONFIG=debug test` — 2/2. Тест источника: центральный удар виден во
   всех режимах, чисто противофазный — в Stereo и Peak, но не в Mid. Звук в DAW
@@ -114,16 +117,15 @@
 
 ## Resume
 
-1. Инженеру отдать `dist/Beat Volumetric 0.6.0.dmg`, не 0.5.0. Осциллограф
-   показывает два такта: сверху вход, снизу выход, без бегущей ленты. В Auto
-   фейдер Level сам встаёт на цель. Сравнить Strength 50% и 100%.
+1. Прослушать 0.10.0 в DAW (см. Next), затем собрать DMG 0.10.0 для инженера.
+   Сравнить Strength 50% и 100%, Hold 40/120 мс, Release 8/60 мс, Linear/Curved.
 2. Получить Developer ID Application, Team ID и app-specific password; сохранить
    credentials профилем `beat-volumetric`, затем проверить `make app` и
    `make release-dmg` на отдельном Mac.
 3. Проверить отдельными проходами `mix=0`, `strength=0`, ручную цель и Auto; сохранить
    исходник/обработанный bounce вне git и отметить PDC/первые 56 мс.
-4. Подключить CSV-manifest размеченного внешнего набора через
-   `BEAT_LEVELER_REAL_KIT_DIR` к matcher и отчёту precision/recall.
+4. Перенести `feat/real-kit-manifest` на свежий `main`: CSV-manifest размеченного
+   набора через `BEAT_LEVELER_REAL_KIT_DIR`, matcher и отчёт precision/recall.
 5. Только после baseline решать по weighted high-pass, плотным пассажам и переходить
    к полноценному PR 05.
 

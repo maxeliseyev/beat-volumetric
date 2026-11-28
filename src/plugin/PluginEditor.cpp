@@ -8,6 +8,11 @@
 namespace
 {
 
+constexpr int editorWidth = 980;
+constexpr int editorHeight = 640;
+constexpr int headerHeight = 48;
+constexpr float timerSeconds = 1.0f / 30.0f;
+
 float deviation(const float* values, std::size_t count)
 {
     if (count < 2)
@@ -25,195 +30,291 @@ float deviation(const float* values, std::size_t count)
     return static_cast<float>(std::sqrt(energy / static_cast<double>(count)));
 }
 
+// Uneven bars trimmed to one line: the plugin's mark.
+void drawMark(juce::Graphics& graphics, juce::Rectangle<float> area)
+{
+    using namespace volumetric::theme;
+    constexpr std::array<float, 5> heights { 0.55f, 0.95f, 0.35f, 0.8f, 0.6f };
+    const auto line = area.getBottom() - area.getHeight() * 0.6f;
+    const auto width = area.getWidth() / static_cast<float>(heights.size() * 2 - 1);
+    for (std::size_t index = 0; index < heights.size(); ++index)
+    {
+        const auto x = area.getX() + static_cast<float>(index * 2) * width;
+        const auto top = area.getBottom() - area.getHeight() * heights[index];
+        graphics.setColour(accent);
+        graphics.fillRect(juce::Rectangle<float>::leftTopRightBottom(x, std::max(top, line), x + width, area.getBottom()));
+        if (top < line)
+        {
+            graphics.setColour(amber.withAlpha(0.35f));
+            graphics.fillRect(juce::Rectangle<float>::leftTopRightBottom(x, top, x + width, line));
+        }
+    }
+    graphics.setColour(amber);
+    graphics.fillRect(area.getX() - 2.0f, line - 0.75f, area.getWidth() + 4.0f, 1.5f);
+}
+
+juce::String legendFor(juce::Slider& slider, double value)
+{
+    return slider.getTextFromValue(value).removeCharacters(" ");
+}
+
 } // namespace
 
 BeatVolumetricAudioProcessorEditor::BeatVolumetricAudioProcessorEditor(BeatVolumetricAudioProcessor& value)
     : AudioProcessorEditor(&value), volumetricProcessor(value)
 {
-    title.setText("Beat Volumetric", juce::dontSendNotification);
-    title.setFont(juce::FontOptions(24.0f, juce::Font::bold));
-    title.setColour(juce::Label::textColourId, juce::Colours::white);
-    status.setColour(juce::Label::textColourId, juce::Colour(0xffa7b0bd));
-    for (auto* label : { &strengthLabel, &levelLabel, &targetLabel, &modeLabel, &sourceLabel, &holdLabel, &releaseLabel, &curveLabel, &mixLabel, &scopeLabel })
-    {
-        label->setFont(juce::FontOptions(12.0f, juce::Font::bold));
-        label->setColour(juce::Label::textColourId, juce::Colour(0xffa7b0bd));
-        label->setJustificationType(juce::Justification::centred);
-    }
-    strengthLabel.setText("STRENGTH", juce::dontSendNotification);
-    levelLabel.setText("LEVEL", juce::dontSendNotification);
-    targetLabel.setText("TARGET", juce::dontSendNotification);
-    targetLabel.setJustificationType(juce::Justification::centredLeft);
-    modeLabel.setText("MODE", juce::dontSendNotification);
-    modeLabel.setJustificationType(juce::Justification::centredLeft);
-    levelingMode.setTooltip("Both levels in both directions. Cut loud only turns loud hits down to the level. Lift quiet only turns quiet hits up.");
-    levelingMode.addItem("Both", 1);
-    levelingMode.addItem("Cut loud", 2);
-    levelingMode.addItem("Lift quiet", 3);
-    addAndMakeVisible(levelingMode);
-    sourceLabel.setText("DETECT", juce::dontSendNotification);
-    sourceLabel.setJustificationType(juce::Justification::centredLeft);
-    detectSource.setTooltip("What hits are detected and measured on. Stereo uses both channels. Mid uses L+R, favouring centred hits over wide cymbals, but an out-of-phase hit cancels. Peak uses the louder channel. The gain is always the same on both channels.");
-    detectSource.addItem("Stereo", 1);
-    detectSource.addItem("Mid", 2);
-    detectSource.addItem("Peak", 3);
-    addAndMakeVisible(detectSource);
-    holdLabel.setText("HOLD", juce::dontSendNotification);
-    releaseLabel.setText("RELEASE", juce::dontSendNotification);
-    curveLabel.setText("CURVE", juce::dontSendNotification);
-    for (auto* label : { &holdLabel, &releaseLabel, &curveLabel })
-        label->setJustificationType(juce::Justification::centredLeft);
-    hold.setTooltip("How long each hit keeps its corrected level after the onset, in ms.");
-    release.setTooltip("How long the level takes to glide back to the original after Hold, in ms.");
-    releaseCurve.setTooltip("Linear returns at a steady rate. Curved eases out of Hold and into the original level.");
-    mixLabel.setText("DRY / WET", juce::dontSendNotification);
-    mixLabel.setJustificationType(juce::Justification::centredLeft);
-    scopeLabel.setText("LAST 2 BARS  ·  YELLOW IS WHAT THE PLUGIN CHANGED", juce::dontSendNotification);
-    scopeLabel.setJustificationType(juce::Justification::centredLeft);
-    for (auto* label : { &hits, &peak, &spread, &gain })
-    {
-        label->setFont(juce::FontOptions(14.0f, juce::Font::bold));
-        label->setColour(juce::Label::textColourId, juce::Colour(0xff6dd3b5));
-    }
+    setLookAndFeel(&lookAndFeel);
 
-    targetMode.addItem("Auto", 1);
-    targetMode.addItem("Manual", 2);
-    for (auto* slider : { &strength, &targetLevel, &autoLevel })
-    {
-        slider->setSliderStyle(juce::Slider::LinearVertical);
-        slider->setTextBoxStyle(juce::Slider::TextBoxBelow, false, 76, 20);
-        addAndMakeVisible(*slider);
-    }
-    for (auto* slider : { &hold, &release, &mix })
+    for (auto* slider : { &strength, &targetLevel, &autoLevel, &hold, &release, &mix })
     {
         slider->setSliderStyle(juce::Slider::LinearHorizontal);
-        slider->setTextBoxStyle(juce::Slider::TextBoxRight, false, 68, 20);
+        slider->setTextBoxStyle(juce::Slider::TextBoxRight, false, volumetric::theme::readoutWidth, 22);
+        slider->setScrollWheelEnabled(true);
         addAndMakeVisible(*slider);
     }
-    autoLevel.setRange(-80.0, 0.0, 0.1);
+    strength.setTooltip("How much of the way each hit moves towards the level. 0 % leaves hits alone.");
+    targetLevel.setTooltip("How loud every hit should be, measured over its first 30 ms.");
+    autoLevel.setTooltip("Auto follows the middle of recent hits. Switch Target to Manual to set it yourself.");
+    hold.setTooltip("How long each hit keeps its corrected level after the onset, in ms.");
+    release.setTooltip("How long the level takes to glide back to the original after Hold, in ms.");
+    mix.setTooltip("Blend of the original and the leveled signal, on the same delayed time base.");
+
+    autoLevel.setRange(-60.0, 0.0, 0.1);
     autoLevel.setTextValueSuffix(" dB");
     autoLevel.setNumDecimalPlacesToDisplay(1);
     autoLevel.setValue(-12.0, juce::dontSendNotification);
+    autoLevel.getProperties().set("follow", true);
     // A disabled slider greys out and reads as bypass. Keep the paint live and ignore the mouse.
     autoLevel.setTextBoxIsEditable(false);
     autoLevel.setInterceptsMouseClicks(false, false);
-    for (auto* slider : { &strength, &targetLevel, &autoLevel })
-    {
-        slider->setColour(juce::Slider::backgroundColourId, juce::Colour(0xff222831));
-        slider->setColour(juce::Slider::trackColourId, juce::Colour(0xff6dd3b5));
-        slider->setColour(juce::Slider::thumbColourId, juce::Colour(0xfff4f7fb));
-    }
-    strength.setNumDecimalPlacesToDisplay(0);
-    targetLevel.setNumDecimalPlacesToDisplay(1);
-    hold.setNumDecimalPlacesToDisplay(0);
-    release.setNumDecimalPlacesToDisplay(0);
-    releaseCurve.addItem("Linear", 1);
-    releaseCurve.addItem("Curved", 2);
-    addAndMakeVisible(releaseCurve);
-    mix.setNumDecimalPlacesToDisplay(0);
-    addAndMakeVisible(targetMode);
-    addAndMakeVisible(scope);
-    for (auto* label : { &title, &status, &strengthLabel, &levelLabel, &targetLabel, &modeLabel, &sourceLabel, &holdLabel, &releaseLabel, &curveLabel,
-                         &mixLabel, &scopeLabel, &hits, &peak, &spread, &gain })
-        addAndMakeVisible(*label);
 
     auto& state = volumetricProcessor.state();
     strengthAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, "strength", strength);
     targetAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, "target_dbfs", targetLevel);
     holdAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, "hold_ms", hold);
     releaseAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, "release_ms", release);
-    modeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(state, "mode", levelingMode);
-    sourceAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(state, "detect_source", detectSource);
-    curveAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(state, "release_curve", releaseCurve);
     mixAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, "mix", mix);
-    targetModeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(state, "target_mode", targetMode);
-    targetMode.onChange = [this] { showManualTarget(targetMode.getSelectedId() == 2); };
-    showManualTarget(targetMode.getSelectedId() == 2);
-    setSize(960, 720);
+
+    releaseCurve = segments("release_curve", { "Linear", "Curved" });
+    releaseCurve->setTooltip("Linear returns at a steady rate. Curved eases out of Hold and into the original level.");
+    levelingMode = segments("mode", { "Both", "Cut loud", "Lift quiet" });
+    levelingMode->setTooltip("Both levels in both directions. Cut loud only turns loud hits down to the level. Lift quiet only turns quiet hits up.");
+    detectSource = segments("detect_source", { "Stereo", "Mid", "Peak" });
+    detectSource->setTooltip("What hits are detected and measured on. Stereo uses both channels. Mid uses L+R, favouring centred hits over wide cymbals, but an out-of-phase hit cancels. Peak uses the louder channel. The gain is always the same on both channels.");
+    targetMode = segments("target_mode", { "Auto", "Manual" });
+    targetMode->setTooltip("Auto aims at the middle of recent hits. Manual uses the Level you set.");
+    targetMode->onChange = [this](int index) { showManualTarget(index == 1); };
+
+    addAndMakeVisible(inputMeter);
+    addAndMakeVisible(outputMeter);
+    addAndMakeVisible(gainMeter);
+    addAndMakeVisible(scope);
+
+    hitsText = "0";
+    peakText = juce::String::fromUTF8("—");
+    spreadText = juce::String::fromUTF8("—");
+    showManualTarget(targetMode->selectedIndex() == 1);
+    setSize(editorWidth, editorHeight);
     startTimerHz(30);
+}
+
+BeatVolumetricAudioProcessorEditor::~BeatVolumetricAudioProcessorEditor()
+{
+    stopTimer();
+    setLookAndFeel(nullptr);
+}
+
+std::unique_ptr<ChoiceSegments> BeatVolumetricAudioProcessorEditor::segments(const juce::String& id,
+                                                                             const juce::StringArray& labels)
+{
+    auto* parameter = volumetricProcessor.state().getParameter(id);
+    jassert(parameter != nullptr);
+    auto result = std::make_unique<ChoiceSegments>(*parameter, labels);
+    addAndMakeVisible(*result);
+    return result;
 }
 
 void BeatVolumetricAudioProcessorEditor::showManualTarget(bool manual)
 {
-    levelLabel.setText(manual ? "LEVEL" : "AUTO", juce::dontSendNotification);
+    manualTarget = manual;
     targetLevel.setVisible(manual);
     autoLevel.setVisible(!manual);
-    status.setText(manual
-                       ? "Level sets how loud every hit should be."
-                       : "Auto aims at the middle of recent hits.",
-                   juce::dontSendNotification);
-    resized();
+    statusText = manual ? "Level sets how loud every hit should be." : "Auto aims at the middle of recent hits.";
+    repaint();
 }
 
 void BeatVolumetricAudioProcessorEditor::paint(juce::Graphics& graphics)
 {
-    graphics.fillAll(juce::Colour(0xff15171c));
-    graphics.setColour(juce::Colour(0xff6dd3b5));
-    graphics.fillRoundedRectangle(getLocalBounds().reduced(12).toFloat(), 12.0f);
-    graphics.setColour(juce::Colour(0xff15171c));
-    graphics.fillRoundedRectangle(getLocalBounds().reduced(14).toFloat(), 10.0f);
+    using namespace volumetric::theme;
+    graphics.fillAll(background);
+
+    graphics.setColour(header);
+    graphics.fillRect(headerArea);
+    graphics.setColour(rule);
+    graphics.fillRect(headerArea.getX(), headerArea.getBottom() - 1, headerArea.getWidth(), 1);
+
+    auto brand = headerArea.reduced(18, 0);
+    drawMark(graphics, brand.removeFromLeft(26).withSizeKeepingCentre(26, 22).toFloat());
+    brand.removeFromLeft(12);
+    graphics.setColour(text);
+    graphics.setFont(labelFont(19.0f).withExtraKerningFactor(0.1f));
+    const auto wordmark = juce::String("BEAT VOLUMETRIC");
+    const auto wordmarkWidth = juce::roundToInt(juce::GlyphArrangement::getStringWidth(graphics.getCurrentFont(), wordmark)) + 4;
+    graphics.drawText(wordmark, brand.removeFromLeft(wordmarkWidth), juce::Justification::centredLeft);
+    brand.removeFromLeft(12);
+    graphics.setColour(dim);
+    graphics.setFont(labelFont(11.0f));
+    graphics.drawText("HIT LEVELER", brand.removeFromLeft(100), juce::Justification::centredLeft);
+    graphics.setFont(readoutFont(11.0f));
+    graphics.drawText("v" + juce::String(JucePlugin_VersionString) + " DEV", brand.removeFromRight(110),
+                      juce::Justification::centredRight);
+    graphics.setColour(text.withAlpha(0.75f));
+    graphics.setFont(juce::FontOptions(13.0f));
+    graphics.drawText(statusText, brand, juce::Justification::centred);
+
+    // Section heading with rules either side.
+    graphics.setFont(labelFont(13.0f).withExtraKerningFactor(0.12f));
+    const auto heading = juce::String("HIT LEVELING");
+    const auto headingWidth = juce::roundToInt(juce::GlyphArrangement::getStringWidth(graphics.getCurrentFont(), heading)) + 24;
+    graphics.setColour(rule);
+    const auto ruleY = static_cast<float>(sectionArea.getCentreY());
+    graphics.fillRect(juce::Rectangle<float>(static_cast<float>(sectionArea.getX()) + 40.0f, ruleY,
+                                             static_cast<float>(sectionArea.getWidth() - headingWidth) * 0.5f - 40.0f, 1.0f));
+    graphics.fillRect(juce::Rectangle<float>(static_cast<float>(sectionArea.getCentreX() + headingWidth / 2), ruleY,
+                                             static_cast<float>(sectionArea.getWidth() - headingWidth) * 0.5f - 40.0f, 1.0f));
+    graphics.setColour(text);
+    graphics.drawText(heading, sectionArea, juce::Justification::centred);
+
+    for (const auto& caption : captions)
+    {
+        graphics.setColour(caption.small ? dim : text);
+        graphics.setFont(caption.small ? readoutFont(10.5f) : labelFont(12.0f));
+        graphics.drawText(caption.text, caption.area, caption.justification);
+    }
+
+    // Level: its caption and travel change with the target mode.
+    graphics.setColour(text);
+    graphics.setFont(labelFont(12.0f));
+    graphics.drawText(manualTarget ? "LEVEL" : juce::String::fromUTF8("LEVEL  ·  AUTO"), levelCaptionArea, juce::Justification::centredLeft);
+    auto& level = manualTarget ? targetLevel : autoLevel;
+    graphics.setColour(dim);
+    graphics.setFont(readoutFont(10.5f));
+    graphics.drawText(legendFor(level, level.getMinimum()), levelLegendArea, juce::Justification::centredLeft);
+    graphics.drawText(legendFor(level, level.getMaximum()), levelLegendArea, juce::Justification::centredRight);
+
+    // Status strip.
+    graphics.setColour(header);
+    graphics.fillRect(statusArea);
+    graphics.setColour(rule);
+    graphics.drawRect(statusArea, 1);
+    auto strip = statusArea.reduced(12, 0);
+    auto field = [&](const juce::String& name, const juce::String& value, int width, juce::Colour colour)
+    {
+        auto cell = strip.removeFromLeft(width);
+        graphics.setColour(dim);
+        graphics.setFont(labelFont(10.5f));
+        graphics.drawText(name, cell.removeFromLeft(juce::roundToInt(
+                                    juce::GlyphArrangement::getStringWidth(graphics.getCurrentFont(), name)) + 8),
+                          juce::Justification::centredLeft);
+        graphics.setColour(colour);
+        graphics.setFont(readoutFont(12.0f));
+        graphics.drawText(value, cell, juce::Justification::centredLeft);
+    };
+    field("HITS", hitsText, 120, text);
+    field("PEAK", peakText, 150, text);
+    field("SPREAD", spreadText, 220, amber);
 }
 
 void BeatVolumetricAudioProcessorEditor::resized()
 {
-    auto area = getLocalBounds().reduced(28);
-    title.setBounds(area.removeFromTop(32));
-    status.setBounds(area.removeFromTop(28));
-    area.removeFromTop(6);
+    auto area = getLocalBounds();
+    headerArea = area.removeFromTop(headerHeight);
+    area.reduce(16, 14);
 
-    auto telemetry = area.removeFromBottom(32);
-    hits.setBounds(telemetry.removeFromLeft(120));
-    peak.setBounds(telemetry.removeFromLeft(170));
-    gain.setBounds(telemetry.removeFromRight(140));
-    spread.setBounds(telemetry);
-    area.removeFromBottom(8);
+    inputMeter.setBounds(area.removeFromLeft(96));
+    area.removeFromLeft(18);
+    outputMeter.setBounds(area.removeFromRight(96));
+    area.removeFromRight(8);
+    gainMeter.setBounds(area.removeFromRight(56));
+    area.removeFromRight(18);
 
-    auto controls = area.removeFromLeft(220);
-    area.removeFromLeft(16);
-    scopeLabel.setBounds(area.removeFromTop(20));
-    scope.setBounds(area);
+    statusArea = area.removeFromBottom(26);
+    area.removeFromBottom(10);
+    sectionArea = area.removeFromTop(22);
+    area.removeFromTop(4);
 
-    auto faders = controls.removeFromTop(std::max(180, controls.getHeight() - 262));
-    auto strengthColumn = faders.removeFromLeft(104);
-    strengthLabel.setBounds(strengthColumn.removeFromTop(18));
-    strength.setBounds(strengthColumn.reduced(6, 0));
-    auto levelColumn = faders;
-    levelLabel.setBounds(levelColumn.removeFromTop(18));
-    targetLevel.setBounds(levelColumn.reduced(6, 0));
-    autoLevel.setBounds(levelColumn.reduced(6, 0));
-
-    controls.removeFromTop(8);
-    auto mode = controls.removeFromTop(28);
-    targetLabel.setBounds(mode.removeFromLeft(64));
-    targetMode.setBounds(mode.reduced(0, 1));
-    controls.removeFromTop(8);
-
-    auto placeSlider = [&](juce::Label& label, juce::Slider& slider)
+    captions.clear();
+    const auto columnGap = 36;
+    const auto columnWidth = (area.getWidth() - columnGap) / 2;
+    auto placeCell = [&](juce::Rectangle<int> cell, const juce::String& name, juce::Slider* slider)
     {
-        auto row = controls.removeFromTop(28);
-        label.setBounds(row.removeFromLeft(72));
-        slider.setBounds(row);
-        controls.removeFromTop(6);
+        auto caption = cell.removeFromTop(18);
+        auto track = cell.removeFromTop(26);
+        auto legend = cell.removeFromTop(14).withTrimmedRight(volumetric::theme::readoutWidth + volumetric::theme::readoutGap);
+        if (slider != nullptr)
+        {
+            captions.push_back({ caption, name, juce::Justification::centredLeft });
+            slider->setBounds(track);
+            captions.push_back({ legend, legendFor(*slider, slider->getMinimum()), juce::Justification::centredLeft, true });
+            captions.push_back({ legend, legendFor(*slider, slider->getMaximum()), juce::Justification::centredRight, true });
+        }
+        return std::pair { caption, legend };
     };
-    auto modeRow = controls.removeFromTop(28);
-    modeLabel.setBounds(modeRow.removeFromLeft(72));
-    levelingMode.setBounds(modeRow.reduced(0, 1));
-    controls.removeFromTop(6);
-    auto sourceRow = controls.removeFromTop(28);
-    sourceLabel.setBounds(sourceRow.removeFromLeft(72));
-    detectSource.setBounds(sourceRow.reduced(0, 1));
-    controls.removeFromTop(6);
-    placeSlider(holdLabel, hold);
-    placeSlider(releaseLabel, release);
-    auto curveRow = controls.removeFromTop(28);
-    curveLabel.setBounds(curveRow.removeFromLeft(72));
-    releaseCurve.setBounds(curveRow.reduced(0, 1));
-    controls.removeFromTop(6);
-    placeSlider(mixLabel, mix);
+
+    for (int row = 0; row < 3; ++row)
+    {
+        auto line = area.removeFromTop(62);
+        auto left = line.removeFromLeft(columnWidth);
+        line.removeFromLeft(columnGap);
+        auto right = line;
+        if (row == 0)
+        {
+            placeCell(left, "STRENGTH", &strength);
+            const auto [caption, legend] = placeCell(right, {}, nullptr);
+            auto track = right.withTrimmedTop(18).withHeight(26);
+            targetLevel.setBounds(track);
+            autoLevel.setBounds(track);
+            levelCaptionArea = caption;
+            levelLegendArea = legend;
+        }
+        else if (row == 1)
+        {
+            placeCell(left, "HOLD", &hold);
+            placeCell(right, "RELEASE", &release);
+        }
+        else
+        {
+            placeCell(left, "DRY / WET", &mix);
+            captions.push_back({ right.removeFromTop(18), "RELEASE CURVE", juce::Justification::centredLeft });
+            releaseCurve->setBounds(right.removeFromTop(26).withTrimmedRight(volumetric::theme::readoutWidth
+                                                                             + volumetric::theme::readoutGap).reduced(0, 1));
+        }
+    }
+
+    area.removeFromTop(6);
+    auto choices = area.removeFromTop(48);
+    auto placeChoice = [&](int width, const juce::String& name, ChoiceSegments& control)
+    {
+        auto cell = choices.removeFromLeft(width);
+        captions.push_back({ cell.removeFromTop(18), name, juce::Justification::centredLeft });
+        control.setBounds(cell.removeFromTop(26).reduced(0, 1));
+        choices.removeFromLeft(18);
+    };
+    const auto choiceWidth = (choices.getWidth() - 36) / 8;
+    placeChoice(choiceWidth * 2, "TARGET", *targetMode);
+    placeChoice(choiceWidth * 3, "MODE", *levelingMode);
+    placeChoice(choices.getWidth(), "DETECT FROM", *detectSource);
+
+    area.removeFromTop(12);
+    scope.setBounds(area);
 }
 
 void BeatVolumetricAudioProcessorEditor::timerCallback()
 {
+    inputMeter.push(volumetricProcessor.takeInputLevels(), timerSeconds);
+    outputMeter.push(volumetricProcessor.takeOutputLevels(), timerSeconds);
+    gainMeter.push(volumetricProcessor.lastGainDb(), timerSeconds);
+
     std::array<HitTelemetrySample, 16> marks {};
     const auto markCount = volumetricProcessor.copyHits(marks.data(), marks.size());
     std::sort(marks.begin(), marks.begin() + static_cast<std::ptrdiff_t>(markCount),
@@ -233,37 +334,38 @@ void BeatVolumetricAudioProcessorEditor::timerCallback()
     if (volumetricProcessor.copyScope(frame))
         scope.setFrame(frame);
 
-    if (!targetLevel.isVisible())
+    auto nextStatus = statusText;
+    if (!manualTarget)
     {
         if (markCount > 0)
         {
             const auto target = marks[markCount - 1].targetDb;
             autoLevel.setValue(target, juce::dontSendNotification);
-            status.setText("Auto aims at " + juce::String(target, 1)
-                               + " dB, the middle of recent hits.",
-                           juce::dontSendNotification);
+            nextStatus = "Auto aims at " + juce::String(target, 1) + " dB, the middle of recent hits.";
         }
         else
         {
-            status.setText("Auto aims at the middle of recent hits.",
-                           juce::dontSendNotification);
+            nextStatus = "Auto aims at the middle of recent hits.";
         }
     }
 
-    hits.setText("Hits  " + juce::String(static_cast<juce::int64>(volumetricProcessor.detectedHits())),
-                 juce::dontSendNotification);
-    peak.setText("Peak  " + juce::String(volumetricProcessor.lastPeakDbfs(), 1) + " dBFS",
-                 juce::dontSendNotification);
-    if (markCount >= 2)
+    const auto nextHits = juce::String(static_cast<juce::int64>(volumetricProcessor.detectedHits()));
+    const auto peak = volumetricProcessor.lastPeakDbfs();
+    const auto nextPeak = peak > -200.0f ? juce::String(peak, 1) + " dBFS" : juce::String::fromUTF8("—");
+    const auto nextSpread = markCount >= 2
+                                ? juce::String(deviation(before.data(), markCount), 1) + juce::String::fromUTF8(" → ")
+                                      + juce::String(deviation(after.data(), markCount), 1) + " dB"
+                                : juce::String::fromUTF8("—");
+    if (nextStatus != statusText)
     {
-        spread.setText("Spread  " + juce::String(deviation(before.data(), markCount), 1)
-                           + " → " + juce::String(deviation(after.data(), markCount), 1) + " dB",
-                       juce::dontSendNotification);
+        statusText = nextStatus;
+        repaint(headerArea);
     }
-    else
+    if (nextHits != hitsText || nextPeak != peakText || nextSpread != spreadText)
     {
-        spread.setText("Spread  —", juce::dontSendNotification);
+        hitsText = nextHits;
+        peakText = nextPeak;
+        spreadText = nextSpread;
+        repaint(statusArea);
     }
-    gain.setText("Gain  " + juce::String(volumetricProcessor.lastGainDb(), 1) + " dB",
-                 juce::dontSendNotification);
 }
