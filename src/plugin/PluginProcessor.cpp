@@ -88,6 +88,8 @@ void BeatVolumetricAudioProcessor::prepareToPlay(double sampleRate, int)
     leveler.reset();
     hitTelemetry.clear();
     hitScope.prepare(sampleRate, leveler.latencySamples());
+    inputLevels.reset();
+    outputLevels.reset();
     inputCounter = 0;
     setLatencySamples(static_cast<int>(leveler.latencySamples()));
 }
@@ -140,6 +142,9 @@ void BeatVolumetricAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
                          inputChannels > 1 ? buffer.getReadPointer(1) : nullptr,
                          static_cast<std::size_t>(sampleCount),
                          inputCounter);
+        inputLevels.note(buffer.getArrayOfReadPointers(),
+                         static_cast<std::size_t>(inputChannels),
+                         static_cast<std::size_t>(sampleCount));
     }
     const beat::leveler::LevelerParameters levelerParameters {
         strengthParameter != nullptr ? strengthParameter->load(std::memory_order_relaxed) : 0.5f,
@@ -200,6 +205,9 @@ void BeatVolumetricAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
                          static_cast<std::size_t>(sampleCount),
                          inputCounter,
                          clock);
+        outputLevels.note(buffer.getArrayOfReadPointers(),
+                          static_cast<std::size_t>(inputChannels),
+                          static_cast<std::size_t>(sampleCount));
         inputCounter += sampleCount;
     }
     gain.store(leveler.lastGainDb(), std::memory_order_relaxed);

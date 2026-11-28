@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.0
+
+- New editor design: a dark instrument panel with mint for what you set and amber for what the plugin changes. Horizontal sliders show their value as a plain readout to the right of the track (click it to type a value); Target, Mode, Detect from and Release curve are segmented buttons.
+- INPUT and OUTPUT peak/RMS meters with held peaks (click to reset) and a GAIN meter centred on unity for the current hit.
+- The scope sits in one display panel with IN and OUT lanes. Parameter IDs and state are unchanged.
+
 ## 0.9.0
 
 - Detect from: Stereo (default, as before), Mid or Peak. It chooses what hits are detected and measured on. The gain is still one scalar on both channels. New parameter ID `detect_source`.
