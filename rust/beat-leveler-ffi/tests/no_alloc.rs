@@ -1,0 +1,148 @@
+//! Everything the audio thread calls runs without the allocator.
+//!
+//! The core is `no_std` without `alloc`, so the compiler already rules out
+//! allocation there; this checks the C ABI on top of it. A counting global
+//! allocator (our own, so no dependency) counts allocations and frees made on
+//! this thread while armed. The test sits in its own binary so the allocator
+//! sees nothing but it.
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+use std::ptr;
+
+use beat_leveler_core::{HitSample, ScopeClock, ScopeFrame, zeroed_in};
+use beat_leveler_ffi::*;
+
+struct Counting;
+
+thread_local! {
+    static ARMED: Cell<bool> = const { Cell::new(false) };
+    static CALLS: Cell<usize> = const { Cell::new(0) };
+}
+
+fn count() {
+    if ARMED.with(Cell::get) {
+        CALLS.with(|calls| calls.set(calls.get() + 1));
+    }
+}
+
+// SAFETY: forwards to the system allocator unchanged.
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        count();
+        // SAFETY: forwarded as is.
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        count();
+        // SAFETY: forwarded as is.
+        unsafe { System.dealloc(pointer, layout) }
+    }
+
+    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        count();
+        // SAFETY: forwarded as is.
+        unsafe { System.realloc(pointer, layout, size) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+/// Allocator calls made by `work` on this thread.
+fn allocations_in(work: impl FnOnce()) -> usize {
+    CALLS.with(|calls| calls.set(0));
+    ARMED.with(|armed| armed.set(true));
+    work();
+    ARMED.with(|armed| armed.set(false));
+    CALLS.with(Cell::get)
+}
+
+#[test]
+fn the_audio_thread_side_never_allocates() {
+    let block = 512;
+    let left: Vec<f32> = (0..block)
+        .map(|index| (index as f32 * 0.01).sin())
+        .collect();
+    let right: Vec<f32> = left.iter().map(|value| -value).collect();
+    let gains = vec![0.5f32; block];
+    let channels = [left.as_ptr(), right.as_ptr()];
+    let mut hits = [HitSample::default(); BEAT_LEVELER_HIT_TELEMETRY_SLOTS];
+    let mut frame_slot = Box::<ScopeFrame>::new_uninit();
+    let frame = zeroed_in(&mut frame_slot);
+    let playing = ScopeClock {
+        musical: true,
+        playing: true,
+        bpm: 120.0,
+        ..ScopeClock::default()
+    };
+
+    // Creating is allowed to allocate; everything after it is not.
+    let tap = beat_leveler_level_tap_new();
+    let telemetry = beat_leveler_hit_telemetry_new();
+    let scope = beat_leveler_scope_new();
+
+    // SAFETY: the handles are live and used from this thread only; every
+    // buffer holds `block` samples.
+    let calls = allocations_in(|| unsafe {
+        assert_eq!(
+            beat_leveler_scope_prepare(scope, 48000.0, 2688),
+            BEAT_LEVELER_STATUS_OK
+        );
+        beat_leveler_level_tap_reset(tap);
+        beat_leveler_hit_telemetry_clear(telemetry);
+        for (index, lanes) in (0..400).zip(
+            [
+                BEAT_LEVELER_SCOPE_LANES_STEREO,
+                BEAT_LEVELER_SCOPE_LANES_MIX,
+                BEAT_LEVELER_SCOPE_LANES_LEFT,
+                BEAT_LEVELER_SCOPE_LANES_RIGHT,
+            ]
+            .into_iter()
+            .cycle(),
+        ) {
+            let start = index * block as i64;
+            let clock: *const ScopeClock = if index % 2 == 0 {
+                &playing
+            } else {
+                ptr::null()
+            };
+            beat_leveler_scope_note_dry(scope, left.as_ptr(), right.as_ptr(), block, start);
+            beat_leveler_level_tap_note(tap, channels.as_ptr(), 2, block);
+            beat_leveler_hit_telemetry_push(telemetry, start, -12.0, 1.5, -10.0);
+            beat_leveler_scope_note_wet(
+                scope,
+                left.as_ptr(),
+                right.as_ptr(),
+                block,
+                start,
+                clock,
+                gains.as_ptr(),
+                lanes,
+            );
+            beat_leveler_level_tap_note(tap, channels.as_ptr(), 2, block);
+            // The editor side, here on the same thread.
+            beat_leveler_level_tap_take(tap);
+            beat_leveler_hit_telemetry_copy(telemetry, hits.as_mut_ptr(), hits.len());
+            beat_leveler_scope_copy_frame(scope, frame);
+        }
+        beat_leveler_scope_reset(scope);
+    });
+    assert_eq!(calls, 0, "allocator calls on the audio-thread side");
+
+    // The counter does count: creating and freeing allocate.
+    let calls = allocations_in(|| {
+        let tap = beat_leveler_level_tap_new();
+        // SAFETY: `tap` is live and unused elsewhere.
+        unsafe { beat_leveler_level_tap_free(tap) };
+    });
+    assert_eq!(calls, 2);
+
+    // SAFETY: the handles are live and unused elsewhere.
+    unsafe {
+        beat_leveler_scope_free(scope);
+        beat_leveler_hit_telemetry_free(telemetry);
+        beat_leveler_level_tap_free(tap);
+    }
+}

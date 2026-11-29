@@ -92,7 +92,9 @@ add_custom_target(beat_leveler_rust_build ALL
 add_library(beat_leveler_ffi STATIC IMPORTED GLOBAL)
 set_target_properties(beat_leveler_ffi PROPERTIES
     IMPORTED_LOCATION "${BEAT_LEVELER_RUST_LIBRARY}"
-    INTERFACE_INCLUDE_DIRECTORIES "${BEAT_LEVELER_RUST_DIR}/beat-leveler-ffi/include")
+    INTERFACE_INCLUDE_DIRECTORIES "${BEAT_LEVELER_RUST_DIR}/beat-leveler-ffi/include"
+    # C++ that links the Rust core switches to it with #if BEAT_LEVELER_RUST.
+    INTERFACE_COMPILE_DEFINITIONS BEAT_LEVELER_RUST=1)
 if(NOT APPLE)
     find_package(Threads REQUIRED)
     set_property(TARGET beat_leveler_ffi APPEND PROPERTY

@@ -59,9 +59,10 @@ CLAP — отдельная задача после проверки основ�
 
 ## Разработка
 
-Нужны CMake ≥ 3.22, Ninja, Git и компилятор C++20. На macOS — Xcode Command Line
-Tools. JUCE **8.0.15** и Catch2 **v3.8.1** загружаются через FetchContent при первой
-конфигурации; нужен доступ к GitHub. Версии закреплены в `cmake/Dependencies.cmake`.
+Нужны CMake ≥ 3.22, Ninja, Git, компилятор C++20 и Rust через rustup (см.
+[Rust](#rust)). На macOS — Xcode Command Line Tools. JUCE **8.0.15** и Catch2
+**v3.8.1** загружаются через FetchContent при первой конфигурации; нужен доступ к
+GitHub. Версии закреплены в `cmake/Dependencies.cmake`.
 
 ```bash
 make                 # Release: ядро, стенд и тесты
@@ -82,20 +83,46 @@ Makefile — обёртка над `cmake --preset debug|release`, `cmake --buil
 
 ### Rust
 
-Ядро переносится на Rust ([решение 0002](docs/decisions/0002-rust-core.md)).
-Пока перенос идёт, Rust подключается опцией `BEAT_LEVELER_RUST`, по умолчанию `OFF`;
-без неё cargo не нужен. Toolchain задан в `rust/rust-toolchain.toml` (1.100.0 и оба
-macOS-таргета), rustup поставит его при первой сборке.
+Ядро переносится на Rust ([решение 0002](docs/decisions/0002-rust-core.md), шаги — в
+[плане](docs/plan.md#перенос-ядра-на-rust)). Пока перенос идёт, Rust включается опцией
+`BEAT_LEVELER_RUST`; по умолчанию она `OFF` и станет `ON` на шаге 6. С `ON` плагин уже
+берёт из Rust телеметрию редактора: метры, отметки ударов и осциллограф. Звук
+по-прежнему считает C++.
+
+**Rust нужен каждому разработчику.** PR, которые меняют `rust/`, `src/plugin/`,
+`tests/` или CMake, проверяются с обоими значениями опции. Установка — один раз:
 
 ```bash
-make test RUST=ON    # cargo build, C++-тесты через C ABI, cargo test, clippy, rustfmt, заголовок
-make test RUST=OFF   # вернуть C++-ядро; без RUST= остаётся то, что настроено в build/
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh   # rustup, см. https://rustup.rs
+cd rust && rustup toolchain install   # из rust-toolchain.toml: 1.100.0, clippy, rustfmt, arm64 и x86_64
+cargo --version                       # в rust/ должно быть cargo 1.100.0
+```
+
+Нужен именно rustup: `brew install rust` ставит один компилятор, без
+`rust-toolchain.toml` и без второго macOS-таргета (через Homebrew — `brew install
+rustup`, затем `rustup-init`). CMake ищет cargo в `PATH` и в `~/.cargo/bin`. Если
+cargo сообщает, что toolchain 1.100.0 не установлен, повторить `rustup toolchain
+install` в `rust/`; после смены версии в `rust-toolchain.toml` — тоже.
+
+```bash
+make test RUST=ON    # cargo build, C++-тесты обеих реализаций, cargo test, clippy, rustfmt, заголовок
+make test RUST=OFF   # вернуть C++; без RUST= остаётся то, что настроено в build/
+make CONFIG=debug test RUST=ON
+make app RUST=ON     # подписанный плагин с Rust (Rust линкуется статически)
 make rust-header     # перегенерировать rust/beat-leveler-ffi/include/beat_leveler_ffi.h
 ```
 
-Заголовок C ABI генерирует cbindgen 0.29.4. `make rust-header` один раз ставит его
-в `build/tools`, а тест `beat_leveler_rust_header` сверяет заголовок в git с Rust-кодом.
-Если cbindgen не установлен, тест помечается Skipped. Universal binary:
+С `RUST=ON` тесты телеметрии (`[meter]`, `[telemetry]`, `[scope]`) идут дважды: по
+C++-классу и по Rust-порту через C ABI. Отдельно cargo проверяет, что функции
+аудиопотока не обращаются к аллокатору (`rust/beat-leveler-ffi/tests/no_alloc.rs`),
+а стресс-тесты — что редактор не получает рваный кадр.
+
+Заголовок C ABI генерирует cbindgen 0.29.4 из `beat-leveler-ffi` и типов
+`beat-leveler-core`. После правки публичных функций или `#[repr(C)]`-типов выполнить
+`make rust-header` и закоммитить заголовок. Первый запуск ставит cbindgen в
+`build/tools`; тест `beat_leveler_rust_header` сверяет заголовок в git с кодом, без
+cbindgen он помечается Skipped. Правила Rust-кода (`no_std` без `alloc`, без `unwrap`
+и `panic!`, clippy и rustfmt) — в [AGENTS.md](AGENTS.md). Universal binary:
 
 ```bash
 cmake -S . -B build/universal -G Ninja -DCMAKE_BUILD_TYPE=Release -DBEAT_LEVELER_RUST=ON \

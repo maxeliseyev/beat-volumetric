@@ -12,3 +12,6 @@ crate-type = ["staticlib", "rlib"]
 
 [lints]
 workspace = true
+
+[dependencies]
+beat-leveler-core = { path = "../beat-leveler-core" }

@@ -1,15 +1,16 @@
-#include "LevelTap.h"
+#include "TelemetryImplementations.h"
 
 #include <catch2/catch_approx.hpp>
+#include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
 #include <cstddef>
 #include <vector>
 
-TEST_CASE("Level tap reports peak and RMS per channel and resets on read")
+TEMPLATE_TEST_CASE("Level tap reports peak and RMS per channel and resets on read", "[meter]", BEAT_LEVELER_LEVEL_TAPS)
 {
-    LevelTap tap;
+    TestType tap;
     tap.reset();
     std::vector<float> left(480, 0.5f);
     std::vector<float> right(480, 0.0f);
@@ -35,9 +36,9 @@ TEST_CASE("Level tap reports peak and RMS per channel and resets on read")
     CHECK(empty.rms[1] == 0.0f);
 }
 
-TEST_CASE("Level tap keeps silence finite and mono on one channel")
+TEMPLATE_TEST_CASE("Level tap keeps silence finite and mono on one channel", "[meter]", BEAT_LEVELER_LEVEL_TAPS)
 {
-    LevelTap tap;
+    TestType tap;
     std::vector<float> silence(64, 0.0f);
     const float* channels[] { silence.data() };
     tap.note(channels, 1, silence.size());
