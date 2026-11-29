@@ -82,6 +82,7 @@ void StreamingDetector::reset(std::uint64_t newEpoch) noexcept
     epoch = newEpoch;
     nextId = 1;
     dropped = 0;
+    lastFrameFlux = 0.0f;
 }
 
 std::size_t StreamingDetector::process(const float* const* input,
@@ -225,6 +226,7 @@ void StreamingDetector::analyzeFrame(std::span<OnsetEvent> events, std::size_t& 
             ++dropped;
         }
     }
+    lastFrameFlux = flux;
     fluxHistory[historyWrite] = flux;
     historyWrite = (historyWrite + 1) % fluxHistory.size();
     historyCount = std::min(historyCount + 1, fluxHistory.size());
