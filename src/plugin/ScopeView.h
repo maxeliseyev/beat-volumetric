@@ -11,6 +11,8 @@ public:
     void paint(juce::Graphics& graphics) override;
 
 private:
+    void drawGain(juce::Graphics&, juce::Rectangle<int> area) const;
+
     HitScope::Frame frame;
     bool hasFrame = false;
 };

@@ -23,9 +23,12 @@ BeatVolumetricAudioProcessor::BeatVolumetricAudioProcessor()
     releaseParameter = parameters.getRawParameterValue("release_ms");
     releaseCurveParameter = parameters.getRawParameterValue("release_curve");
     modeParameter = parameters.getRawParameterValue("mode");
-    sourceParameter = parameters.getRawParameterValue("detect_source");
+    channelModeParameter = parameters.getRawParameterValue("channel_mode");
+    peakParameter = parameters.getRawParameterValue("detect_peak");
+    monoChannelParameter = parameters.getRawParameterValue("mono_channel");
     mixParameter = parameters.getRawParameterValue("mix");
     lengthParameter = parameters.getRawParameterValue("length");
+    lowCutParameter = parameters.getRawParameterValue("detect_low_cut_hz");
     timingParameter = parameters.getRawParameterValue("timing");
     inputGainParameter = parameters.getRawParameterValue("input_gain_db");
     outputGainParameter = parameters.getRawParameterValue("output_gain_db");
@@ -80,8 +83,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout BeatVolumetricAudioProcessor
         juce::StringArray { "Linear", "Curved" }, 0));
     result.push_back(std::make_unique<juce::AudioParameterChoice>("mode", "Mode",
         juce::StringArray { "Both", "Cut loud", "Lift quiet" }, 0));
-    result.push_back(std::make_unique<juce::AudioParameterChoice>("detect_source", "Detect from",
-        juce::StringArray { "Stereo", "Mid", "Peak" }, 0));
+    // "detect_source" is retired (not reused): Stereo/Mono and Peak replace it.
+    result.push_back(std::make_unique<juce::AudioParameterChoice>("channel_mode", "Channels",
+        juce::StringArray { "Stereo", "Mono" }, 0));
+    result.push_back(std::make_unique<juce::AudioParameterBool>("detect_peak", "Peak detect", false));
+    // Which channel of a stereo input Mono listens to. The gain still goes on both.
+    result.push_back(std::make_unique<juce::AudioParameterChoice>("mono_channel", "Mono channel",
+        juce::StringArray { "Left", "Right", "L+R" }, 2));
     result.push_back(std::make_unique<juce::AudioParameterFloat>("mix", "Dry/Wet",
         juce::NormalisableRange<float>(0.0f, 1.0f), 1.0f, percent));
     // Trims around the leveler: Input sets what the detector and meter see,
@@ -117,13 +125,29 @@ juce::AudioProcessorValueTreeState::ParameterLayout BeatVolumetricAudioProcessor
             })));
     result.push_back(std::make_unique<juce::AudioParameterChoice>("timing", "Timing",
         juce::StringArray { "From Length", "Custom" }, 0));
+    // High-pass on what the detector and the level meter hear; the audio is never filtered.
+    auto lowCutRange = juce::NormalisableRange<float>(0.0f, 500.0f, 1.0f);
+    lowCutRange.setSkewForCentre(80.0f);
+    result.push_back(std::make_unique<juce::AudioParameterFloat>("detect_low_cut_hz", "Detect low cut",
+        lowCutRange, 20.0f,
+        juce::AudioParameterFloatAttributes()
+            .withStringFromValueFunction([](float value, int)
+            {
+                return value < 1.0f ? juce::String("Off") : juce::String(juce::roundToInt(value)) + " Hz";
+            })
+            .withValueFromStringFunction([](const juce::String& text)
+            {
+                return text.trim().equalsIgnoreCase("off") ? 0.0f : juce::jlimit(0.0f, 500.0f, text.getFloatValue());
+            })));
     result.push_back(trim("input_gain_db", "Input"));
     result.push_back(trim("output_gain_db", "Output"));
     return { result.begin(), result.end() };
 }
 
-void BeatVolumetricAudioProcessor::prepareToPlay(double sampleRate, int)
+void BeatVolumetricAudioProcessor::prepareToPlay(double sampleRate, int maximumBlock)
 {
+    // Gain per output sample for the scope; a larger host block skips the curve, not the audio.
+    appliedGain.assign(static_cast<std::size_t>(std::max(maximumBlock, 8192)), 1.0f);
     leveler.prepare(sampleRate, static_cast<std::size_t>(getTotalNumInputChannels()));
     leveler.reset();
     hitTelemetry.clear();
@@ -163,11 +187,14 @@ beat::leveler::LevelingMode modeFor(float choice) noexcept
     return choice > 0.5f ? beat::leveler::LevelingMode::cutLoud : beat::leveler::LevelingMode::both;
 }
 
-beat::leveler::DetectionSource sourceFor(float choice) noexcept
+// Mono measures Left, Right or (L+R)/2; Stereo measures both channels, or the louder one with Peak.
+beat::leveler::DetectionSource sourceFor(bool mono, int monoChannel, bool peak) noexcept
 {
-    if (choice > 1.5f)
-        return beat::leveler::DetectionSource::peak;
-    return choice > 0.5f ? beat::leveler::DetectionSource::mid : beat::leveler::DetectionSource::stereo;
+    if (mono)
+        return monoChannel == 0   ? beat::leveler::DetectionSource::left
+               : monoChannel == 1 ? beat::leveler::DetectionSource::right
+                                  : beat::leveler::DetectionSource::mid;
+    return peak ? beat::leveler::DetectionSource::peak : beat::leveler::DetectionSource::stereo;
 }
 
 } // namespace
@@ -206,12 +233,16 @@ void BeatVolumetricAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
             ? beat::leveler::ReleaseCurve::curved
             : beat::leveler::ReleaseCurve::linear,
         modeFor(modeParameter != nullptr ? modeParameter->load(std::memory_order_relaxed) : 0.0f),
-        sourceFor(sourceParameter != nullptr ? sourceParameter->load(std::memory_order_relaxed) : 0.0f) };
+        sourceFor(monoMode(), monoChannel(), peakParameter != nullptr && peakParameter->load(std::memory_order_relaxed) > 0.5f),
+        lowCutParameter != nullptr ? lowCutParameter->load(std::memory_order_relaxed) : 20.0f };
     events.fill({});
+    gainShown = static_cast<std::size_t>(sampleCount) <= appliedGain.size();
+    const auto gainSpan = gainShown ? std::span<float>(appliedGain.data(), static_cast<std::size_t>(sampleCount))
+                                    : std::span<float> {};
     const auto measurementsWritten = leveler.process(buffer.getArrayOfReadPointers(),
                                                       buffer.getArrayOfWritePointers(),
                                                       static_cast<std::size_t>(buffer.getNumSamples()),
-                                                      levelerParameters, events, measurements);
+                                                      levelerParameters, events, measurements, gainSpan);
     for (const auto& event : events)
     {
         if (event.id != 0)
@@ -254,7 +285,12 @@ void BeatVolumetricAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer
                          inputChannels > 1 ? buffer.getReadPointer(1) : nullptr,
                          static_cast<std::size_t>(sampleCount),
                          inputCounter,
-                         clock);
+                         clock,
+                         gainShown ? appliedGain.data() : nullptr,
+                         !monoMode()            ? HitScope::Lanes::stereo
+                         : monoChannel() == 0 ? HitScope::Lanes::left
+                         : monoChannel() == 1 ? HitScope::Lanes::right
+                                              : HitScope::Lanes::mix);
         outputLevels.note(buffer.getArrayOfReadPointers(),
                           static_cast<std::size_t>(inputChannels),
                           static_cast<std::size_t>(sampleCount));
@@ -320,6 +356,20 @@ void BeatVolumetricAudioProcessor::setStateInformation(const void* data, int siz
         custom.setProperty("id", "timing", nullptr);
         custom.setProperty("value", 1.0, nullptr);
         tree.appendChild(custom, nullptr);
+    }
+    const auto legacySource = tree.getChildWithProperty("id", "detect_source");
+    if (legacySource.isValid() && !tree.getChildWithProperty("id", "channel_mode").isValid())
+    {
+        const auto settings = state_migration::fromDetectSource(static_cast<float>(legacySource.getProperty("value", 0.0)));
+        for (const auto& [id, value] : { std::pair { "channel_mode", settings.channelMode },
+                                         std::pair { "detect_peak", settings.detectPeak } })
+        {
+            juce::ValueTree parameter("PARAM");
+            parameter.setProperty("id", id, nullptr);
+            parameter.setProperty("value", value, nullptr);
+            tree.appendChild(parameter, nullptr);
+        }
+        tree.removeChild(legacySource, nullptr);
     }
     parameters.replaceState(tree);
 }

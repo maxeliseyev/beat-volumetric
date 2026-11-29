@@ -190,12 +190,14 @@ std::size_t StreamingLeveler::process(const float* const* input,
                                       std::size_t numSamples,
                                       const LevelerParameters& parameters,
                                       std::span<OnsetEvent> events,
-                                      std::span<HitMeasurement> measurements) noexcept
+                                      std::span<HitMeasurement> measurements,
+                                      std::span<float> appliedGain) noexcept
 {
     assert(channels == 1 || channels == 2);
     assert(input != nullptr && output != nullptr);
     gainDecisionCount = 0;
-    const auto measurementsWritten = analyzer.process(input, output, numSamples, events, measurements, parameters.source);
+    const auto measurementsWritten = analyzer.process(input, output, numSamples, events, measurements, parameters.source,
+                                                      parameters.analysisHighPassHz);
     for (std::size_t index = 0; index < measurementsWritten; ++index)
     {
         const auto& event = measurements[index].event;
@@ -218,6 +220,9 @@ std::size_t StreamingLeveler::process(const float* const* input,
         const auto wetAmount = mix * (gain - 1.0f);
         for (std::size_t channel = 0; channel < channels; ++channel)
             output[channel][sample] *= 1.0f + wetAmount;
+        // The gain each output sample received, for display; empty when not wanted.
+        if (sample < appliedGain.size())
+            appliedGain[sample] = 1.0f + wetAmount;
     }
     processedSamples += static_cast<std::int64_t>(numSamples);
     return measurementsWritten;

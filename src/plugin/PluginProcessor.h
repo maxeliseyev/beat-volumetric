@@ -9,6 +9,7 @@
 
 #include <array>
 #include <atomic>
+#include <vector>
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -54,6 +55,15 @@ public:
         return hitScope.copyFrame(destination);
     }
     std::int64_t lastOnsetSample() const noexcept { return onsetSample.load(); }
+    // Mono channel: 0 Left, 1 Right, 2 L+R.
+    int monoChannel() const noexcept
+    {
+        return monoChannelParameter != nullptr ? juce::roundToInt(monoChannelParameter->load(std::memory_order_relaxed)) : 2;
+    }
+    bool monoMode() const noexcept
+    {
+        return channelModeParameter != nullptr && channelModeParameter->load(std::memory_order_relaxed) > 0.5f;
+    }
     LevelTap::Reading takeInputLevels() noexcept { return inputLevels.take(); }
     LevelTap::Reading takeOutputLevels() noexcept { return outputLevels.take(); }
 
@@ -74,6 +84,8 @@ private:
     std::atomic<std::int64_t> onsetSample { -1 };
     HitTelemetry hitTelemetry;
     HitScope hitScope;
+    std::vector<float> appliedGain;
+    bool gainShown = false;
     LevelTap inputLevels;
     LevelTap outputLevels;
     std::int64_t inputCounter = 0;
@@ -84,9 +96,12 @@ private:
     std::atomic<float>* releaseParameter = nullptr;
     std::atomic<float>* releaseCurveParameter = nullptr;
     std::atomic<float>* modeParameter = nullptr;
-    std::atomic<float>* sourceParameter = nullptr;
+    std::atomic<float>* channelModeParameter = nullptr;
+    std::atomic<float>* peakParameter = nullptr;
+    std::atomic<float>* monoChannelParameter = nullptr;
     std::atomic<float>* mixParameter = nullptr;
     std::atomic<float>* lengthParameter = nullptr;
+    std::atomic<float>* lowCutParameter = nullptr;
     std::atomic<float>* timingParameter = nullptr;
     std::atomic<float>* inputGainParameter = nullptr;
     std::atomic<float>* outputGainParameter = nullptr;

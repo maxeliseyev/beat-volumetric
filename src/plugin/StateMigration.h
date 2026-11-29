@@ -22,4 +22,23 @@ inline bool opensInCustomTiming(bool hasTiming, bool hasHold, float holdMs, bool
     return moved(hasHold, holdMs, legacyHoldDefaultMs) || moved(hasRelease, releaseMs, legacyReleaseDefaultMs);
 }
 
+// "detect_source" (Stereo / Mid / Peak, before 0.15.0) is retired and split into
+// "channel_mode" (Stereo / Mono) and "detect_peak" (off / on). Mid becomes Mono.
+struct ChannelSettings
+{
+    float channelMode = 0.0f;
+    float detectPeak = 0.0f;
+};
+
+inline ChannelSettings fromDetectSource(float choice) noexcept
+{
+    if (!std::isfinite(choice))
+        return {};
+    if (choice > 1.5f)
+        return { 0.0f, 1.0f };
+    if (choice > 0.5f)
+        return { 1.0f, 0.0f };
+    return {};
+}
+
 } // namespace state_migration

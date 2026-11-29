@@ -13,14 +13,12 @@ namespace beat::leveler
 void HitLevelMeter::prepare(const HitLevelMeterConfig& config)
 {
     if (config.sampleRate < 8000.0 || config.sampleRate > 192000.0 || config.windowMs <= 0.0
-        || config.weightedHighPassHz <= 0.0 || config.historySamples == 0 || config.maxPendingEvents == 0)
+        || config.historySamples == 0 || config.maxPendingEvents == 0)
         throw std::invalid_argument("Invalid hit level meter configuration");
     settings = config;
     window = static_cast<std::size_t>(std::max(1.0, std::round(config.windowMs * config.sampleRate / 1000.0)));
     if (config.historySamples < window)
         throw std::invalid_argument("Level meter history is shorter than its measurement window");
-    const auto decay = std::exp(-2.0 * std::numbers::pi * config.weightedHighPassHz / config.sampleRate);
-    highPassCoefficient = static_cast<float>(decay);
     amplitudeHistory.assign(config.historySamples, 0.0f);
     weightedHistory.assign(config.historySamples, 0.0f);
     pending.assign(config.maxPendingEvents, {});
@@ -35,8 +33,6 @@ void HitLevelMeter::reset() noexcept
     write = 0;
     filled = 0;
     nextSample = 0;
-    highPassInput.fill(0.0f);
-    highPassOutput.fill(0.0f);
     dropped = 0;
 }
 
@@ -72,6 +68,7 @@ bool HitLevelMeter::emit(const OnsetEvent& event, std::span<HitMeasurement> meas
 }
 
 std::size_t HitLevelMeter::process(const float* const* input,
+                                   const float* const* weightedInput,
                                    std::size_t numChannels,
                                    std::size_t numSamples,
                                    std::span<const OnsetEvent> newEvents,
@@ -87,11 +84,8 @@ std::size_t HitLevelMeter::process(const float* const* input,
         for (std::size_t channel = 0; channel < numChannels; ++channel)
         {
             raw[channel] = static_cast<double>(input[channel][sample]);
-            const auto weighted = input[channel][sample] - highPassInput[channel]
-                                  + highPassCoefficient * highPassOutput[channel];
-            highPassInput[channel] = input[channel][sample];
-            highPassOutput[channel] = weighted;
-            filtered[channel] = static_cast<double>(weighted);
+            filtered[channel] = weightedInput != nullptr ? static_cast<double>(weightedInput[channel][sample])
+                                                         : raw[channel];
         }
         const auto amplitude = static_cast<float>(combineChannels(source, numChannels, raw[0], raw[1]));
         const auto weighted = static_cast<float>(combineChannels(source, numChannels, filtered[0], filtered[1]));

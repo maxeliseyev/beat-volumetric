@@ -16,3 +16,14 @@ TEST_CASE("Sessions that already store Timing are left alone")
 {
     CHECK_FALSE(opensInCustomTiming(true, true, 40.0f, true, 60.0f));
 }
+
+TEST_CASE("Retired Detect from maps onto Stereo/Mono and Peak")
+{
+    using state_migration::fromDetectSource;
+    CHECK(fromDetectSource(0.0f).channelMode == 0.0f);
+    CHECK(fromDetectSource(0.0f).detectPeak == 0.0f);
+    CHECK(fromDetectSource(1.0f).channelMode == 1.0f);
+    CHECK(fromDetectSource(1.0f).detectPeak == 0.0f);
+    CHECK(fromDetectSource(2.0f).channelMode == 0.0f);
+    CHECK(fromDetectSource(2.0f).detectPeak == 1.0f);
+}

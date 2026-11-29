@@ -75,6 +75,8 @@ void ScopeView::paint(juce::Graphics& graphics)
             }
         }
 
+        if (title[0] == '\0')
+            return;
         auto tag = juce::Rectangle<int>(lane.getX(), lane.getY(), 40, 16);
         graphics.setColour(display.withAlpha(0.85f));
         graphics.fillRect(tag);
@@ -83,8 +85,27 @@ void ScopeView::paint(juce::Graphics& graphics)
         graphics.drawText(title, tag.withTrimmedLeft(2), juce::Justification::centredLeft);
     };
 
-    drawLane(inputLane, frame.input.data(), inputColour, "IN");
-    drawLane(outputLane, frame.output.data(), outputColour, "OUT");
+    // Stereo splits each lane into left over right; mono keeps one line per lane.
+    auto drawGroup = [&](juce::Rectangle<int> lane, const std::array<std::array<HitScope::Column, HitScope::columns>, 2>& channels,
+                         juce::Colour colour, const char* title)
+    {
+        if (!frame.stereo)
+        {
+            drawLane(lane, channels[0].data(), colour, title);
+            return;
+        }
+        auto upper = lane.removeFromTop((lane.getHeight() - 4) / 2);
+        lane.removeFromTop(4);
+        drawLane(upper, channels[0].data(), colour, title);
+        drawLane(lane, channels[1].data(), colour, "");
+        graphics.setFont(labelFont(10.0f));
+        graphics.setColour(colour.withAlpha(0.8f));
+        graphics.drawText("L", upper.withTrimmedLeft(upper.getWidth() - 40).removeFromTop(14), juce::Justification::centredLeft);
+        graphics.drawText("R", lane.withTrimmedLeft(lane.getWidth() - 40).removeFromTop(14), juce::Justification::centredLeft);
+    };
+    drawGroup(inputLane, frame.input, inputColour, "IN");
+    drawGroup(outputLane, frame.output, outputColour, "OUT");
+    drawGain(graphics, inputLane.getUnion(outputLane));
 
     if (!hasFrame)
     {
@@ -97,5 +118,80 @@ void ScopeView::paint(juce::Graphics& graphics)
     graphics.setColour(dim);
     const auto span = frame.musical ? juce::String(HitScope::bars) + " BARS" : juce::String(frame.spanSeconds, 1) + " S";
     graphics.drawText(span, caption, juce::Justification::centredLeft);
-    graphics.drawText("OUT IS AFTER LEVELING", caption, juce::Justification::centredRight);
+    graphics.drawText(juce::String::fromUTF8("LINE: GAIN ON EACH HIT, ±12 dB  ·  OUT IS AFTER LEVELING"), caption,
+                      juce::Justification::centredRight);
+}
+
+void ScopeView::drawGain(juce::Graphics& graphics, juce::Rectangle<int> area) const
+{
+    using namespace volumetric::theme;
+    // Unity runs through the middle, between the lanes: cuts dip towards OUT,
+    // lifts rise towards IN, so each hit's correction sits next to its peak.
+    constexpr float range = 12.0f;
+    const auto zero = static_cast<float>(area.getCentreY());
+    const auto half = static_cast<float>(area.getHeight()) * 0.5f;
+    auto yFor = [&](float decibels) { return zero - std::clamp(decibels, -range, range) / range * half; };
+
+    graphics.setFont(readoutFont(9.5f));
+    for (const auto mark : { 6.0f, 0.0f, -6.0f, -12.0f })
+    {
+        const auto y = yFor(mark);
+        graphics.setColour(amber.withAlpha(mark == 0.0f ? 0.35f : 0.12f));
+        graphics.drawHorizontalLine(juce::roundToInt(y), static_cast<float>(area.getX()),
+                                    static_cast<float>(area.getRight()) - 26.0f);
+        graphics.setColour(amber.withAlpha(0.55f));
+        graphics.drawText((mark > 0.0f ? "+" : "") + juce::String(juce::roundToInt(mark)),
+                          juce::Rectangle<float>(static_cast<float>(area.getRight()) - 24.0f, y - 6.0f, 24.0f, 12.0f),
+                          juce::Justification::centredRight);
+    }
+    if (!hasFrame)
+        return;
+
+    const auto width = static_cast<float>(area.getWidth() - 26) / static_cast<float>(HitScope::columns);
+    juce::Path line;
+    juce::Path fill;
+    bool open = false;
+    float lastX = 0.0f;
+    auto close = [&]
+    {
+        if (!open)
+            return;
+        fill.lineTo(lastX, zero);
+        fill.closeSubPath();
+        open = false;
+    };
+    for (std::size_t index = 0; index < HitScope::columns; ++index)
+    {
+        const auto& column = frame.gain[index];
+        // The column after the write head still holds the previous pass: break there.
+        const auto breakHere = frame.writeColumn >= 0 && static_cast<int>(index) == frame.writeColumn + 1;
+        if (!column.touched || breakHere)
+        {
+            close();
+            if (!column.touched)
+                continue;
+        }
+        const auto value = std::abs(column.lowestDb) >= std::abs(column.highestDb) ? column.lowestDb : column.highestDb;
+        const auto x = static_cast<float>(area.getX()) + (static_cast<float>(index) + 0.5f) * width;
+        const auto y = yFor(value);
+        if (!open)
+        {
+            line.startNewSubPath(x, y);
+            fill.startNewSubPath(x, zero);
+            fill.lineTo(x, y);
+            open = true;
+        }
+        else
+        {
+            line.lineTo(x, y);
+            fill.lineTo(x, y);
+        }
+        lastX = x;
+    }
+    close();
+
+    graphics.setColour(amber.withAlpha(0.16f));
+    graphics.fillPath(fill);
+    graphics.setColour(amber);
+    graphics.strokePath(line, juce::PathStrokeType(1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }

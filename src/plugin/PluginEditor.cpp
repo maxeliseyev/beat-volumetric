@@ -8,9 +8,11 @@
 namespace
 {
 
-constexpr int editorWidth = 980;
+constexpr int editorWidth = 1100;
 constexpr int editorHeight = 640;
 constexpr int advancedHeight = 186;
+constexpr int channelHeaderWidth = 160;
+constexpr int monoChannelWidth = 138;
 constexpr int headerHeight = 48;
 constexpr float timerSeconds = 1.0f / 30.0f;
 
@@ -73,7 +75,7 @@ BeatVolumetricAudioProcessorEditor::BeatVolumetricAudioProcessorEditor(BeatVolum
         slider->setScrollWheelEnabled(true);
         addAndMakeVisible(*slider);
     }
-    for (auto* knob : { &amount, &length })
+    for (auto* knob : { &amount, &length, &lowCut })
     {
         knob->setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
         knob->setTextBoxStyle(juce::Slider::TextBoxBelow, false, 90, 22);
@@ -84,6 +86,8 @@ BeatVolumetricAudioProcessorEditor::BeatVolumetricAudioProcessorEditor(BeatVolum
     }
     amount.setTooltip("How far each hit moves towards the middle of recent hits. 0 % leaves hits alone, 100 % makes them all the same level.");
     length.setTooltip("How much of each hit is corrected. Short touches only the attack; long holds the level through the body and early tail. Sets Hold and Release together.");
+    lowCut.setTooltip("High-pass on what the detector and the level hear, 0-500 Hz; the sound is not filtered. Low settings keep the kick's body in the level; raise it on a snare or tom track so kick bleed stops triggering and counting. Double-click for 20 Hz.");
+    lowCut.setDoubleClickReturnValue(true, 20.0);
     // Touching Length takes timing back from Custom.
     length.onDragStart = [this]
     {
@@ -142,6 +146,7 @@ BeatVolumetricAudioProcessorEditor::BeatVolumetricAudioProcessorEditor(BeatVolum
     outputTrimAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, "output_gain_db", outputTrim);
     strengthAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, "strength", amount);
     lengthAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, "length", length);
+    lowCutAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, "detect_low_cut_hz", lowCut);
     targetAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, "target_dbfs", targetLevel);
     holdAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, "hold_ms", hold);
     releaseAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(state, "release_ms", release);
@@ -151,8 +156,23 @@ BeatVolumetricAudioProcessorEditor::BeatVolumetricAudioProcessorEditor(BeatVolum
     releaseCurve->setTooltip("Linear returns at a steady rate. Curved eases out of Hold and into the original level.");
     levelingMode = segments("mode", { "Both", "Cut loud", "Lift quiet" });
     levelingMode->setTooltip("Both levels in both directions. Cut loud only turns loud hits down to the level. Lift quiet only turns quiet hits up.");
-    detectSource = segments("detect_source", { "Stereo", "Mid", "Peak" });
-    detectSource->setTooltip("What hits are detected and measured on. Stereo uses both channels. Mid uses L+R, favouring centred hits over wide cymbals, but an out-of-phase hit cancels. Peak uses the louder channel. The gain is always the same on both channels.");
+    channelMode = segments("channel_mode", { "Stereo", "Mono" });
+    channelMode->setTooltip("Stereo measures both channels and shows left and right in the scope. Mono measures one signal (Left, Right or L+R) and shows one line; with L+R an out-of-phase hit cancels. The gain is always the same on both channels.");
+    monoChannel = segments("mono_channel", { "L", "R", "L+R" });
+    monoChannel->setTooltip("Mono only: which channel of a stereo input the plugin listens to. L or R uses that side alone, L+R their mix. The gain still goes on both channels.");
+    channelMode->onChange = [this](int index)
+    {
+        peakButton.setEnabled(index == 0);
+        monoChannel->setVisible(index == 1);
+        repaint();
+    };
+    monoChannel->setVisible(channelMode->selectedIndex() == 1);
+    peakButton.setButtonText("Peak");
+    peakButton.setClickingTogglesState(true);
+    peakButton.setTooltip("Stereo only: detect and measure on the louder channel at each moment instead of both channels together.");
+    addAndMakeVisible(peakButton);
+    peakAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(state, "detect_peak", peakButton);
+    peakButton.setEnabled(channelMode->selectedIndex() == 0);
     targetMode = segments("target_mode", { "Auto", "Manual" });
     targetMode->setTooltip("Auto aims at the middle of recent hits. Manual uses the Level you set.");
     targetMode->onChange = [this](int index) { showManualTarget(index == 1); };
@@ -161,7 +181,7 @@ BeatVolumetricAudioProcessorEditor::BeatVolumetricAudioProcessorEditor(BeatVolum
     timingMode->onChange = [this](int index) { showCustomTiming(index == 1); };
 
     advancedButton.setButtonText("Advanced");
-    advancedButton.setTooltip("Target, Level, Hold, Release, Curve and Detect from.");
+    advancedButton.setTooltip("Target, Level, Hold, Release, Curve and Peak.");
     advancedButton.onClick = [this] { setAdvancedOpen(!advancedOpen); };
     addAndMakeVisible(advancedButton);
 
@@ -204,7 +224,7 @@ void BeatVolumetricAudioProcessorEditor::setAdvancedOpen(bool open)
     showManualTarget(manualTarget);
     showCustomTiming(customTiming);
     for (juce::Component* control : { static_cast<juce::Component*>(targetMode.get()), static_cast<juce::Component*>(timingMode.get()),
-                                      static_cast<juce::Component*>(releaseCurve.get()), static_cast<juce::Component*>(detectSource.get()) })
+                                      static_cast<juce::Component*>(releaseCurve.get()), static_cast<juce::Component*>(&peakButton) })
         control->setVisible(open);
     const auto height = editorHeight + (open ? advancedHeight : 0);
     if (getHeight() != height)
@@ -260,6 +280,7 @@ void BeatVolumetricAudioProcessorEditor::paint(juce::Graphics& graphics)
     graphics.setFont(readoutFont(11.0f));
     graphics.drawText("v" + juce::String(JucePlugin_VersionString) + " DEV", brand.removeFromRight(110),
                       juce::Justification::centredRight);
+    brand.removeFromRight(channelHeaderWidth + monoChannelWidth + 24);
     graphics.setColour(text.withAlpha(0.75f));
     graphics.setFont(juce::FontOptions(13.0f));
     graphics.drawText(statusText, brand, juce::Justification::centred);
@@ -336,6 +357,11 @@ void BeatVolumetricAudioProcessorEditor::resized()
 {
     auto area = getLocalBounds();
     headerArea = area.removeFromTop(headerHeight);
+    // Stereo / Mono, then the Mono channel choice, which shows only in Mono.
+    auto channels = headerArea.reduced(18, 0).withTrimmedRight(110 + 12);
+    monoChannel->setBounds(channels.removeFromRight(monoChannelWidth).withSizeKeepingCentre(monoChannelWidth, 26));
+    channels.removeFromRight(8);
+    channelMode->setBounds(channels.removeFromRight(channelHeaderWidth).withSizeKeepingCentre(channelHeaderWidth, 26));
     area.reduce(16, 14);
 
     captions.clear();
@@ -368,10 +394,12 @@ void BeatVolumetricAudioProcessorEditor::resized()
         captions.push_back({ cell.removeFromBottom(16), hint, juce::Justification::centred, true });
         knob.setBounds(cell.withSizeKeepingCentre(std::min(cell.getWidth(), 150), cell.getHeight()));
     };
-    placeKnob(main.removeFromLeft(172), amount, "AMOUNT", "HOW FAR HITS MOVE");
-    main.removeFromLeft(8);
-    placeKnob(main.removeFromLeft(172), length, "LENGTH", juce::String::fromUTF8("ATTACK ↔ WHOLE HIT"));
-    main.removeFromLeft(28);
+    placeKnob(main.removeFromLeft(160), amount, "AMOUNT", "HOW FAR HITS MOVE");
+    main.removeFromLeft(6);
+    placeKnob(main.removeFromLeft(160), length, "LENGTH", juce::String::fromUTF8("ATTACK ↔ WHOLE HIT"));
+    main.removeFromLeft(6);
+    placeKnob(main.removeFromLeft(160), lowCut, "DETECT LOW CUT", "WHAT THE DETECTOR HEARS");
+    main.removeFromLeft(24);
     main.removeFromTop(18);
     captions.push_back({ main.removeFromTop(18), "MODE", juce::Justification::centredLeft });
     levelingMode->setBounds(main.removeFromTop(28).reduced(0, 1));
@@ -436,7 +464,9 @@ void BeatVolumetricAudioProcessorEditor::resized()
         };
         placeChoice(third, "TIMING", *timingMode);
         placeChoice(third, "RELEASE CURVE", *releaseCurve);
-        placeChoice(row.getWidth(), "DETECT FROM", *detectSource);
+        auto detect = row;
+        captions.push_back({ detect.removeFromTop(18), "DETECT", juce::Justification::centredLeft });
+        peakButton.setBounds(detect.removeFromTop(28).withWidth(std::min(detect.getWidth(), 120)).reduced(0, 1));
         area.removeFromTop(6);
     }
     else

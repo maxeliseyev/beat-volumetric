@@ -405,3 +405,42 @@ TEST_CASE("Detection source decides which stereo hits are heard")
     REQUIRE(count(side, DetectionSource::peak) == expected);
     REQUIRE(count(side, DetectionSource::mid) == 0);
 }
+
+TEST_CASE("Left and Right listen to one channel only")
+{
+    const auto fixture = beat::leveler::harness::makeSynthetic(48000, 1);
+    const auto& mono = fixture.audio.channels[0];
+    const std::vector<float> silence(mono.size(), 0.0f);
+    const std::vector<std::vector<float>> leftOnly { mono, silence };
+    const std::vector<std::vector<float>> rightOnly { silence, mono };
+
+    const auto count = [&](const std::vector<std::vector<float>>& input, DetectionSource source)
+    {
+        LevelerParameters parameters { 1.0f, false, -12.0f, 1.0f, 24.0f, 24.0f };
+        parameters.source = source;
+        return renderLeveler(input, fixture.audio.sampleRate, parameters, { 64 }).measurements.size();
+    };
+    const auto expected = fixture.hits.size();
+    REQUIRE(count(leftOnly, DetectionSource::left) == expected);
+    REQUIRE(count(leftOnly, DetectionSource::right) == 0);
+    REQUIRE(count(rightOnly, DetectionSource::right) == expected);
+    REQUIRE(count(rightOnly, DetectionSource::left) == 0);
+}
+
+TEST_CASE("One-channel detection still applies one gain to both channels")
+{
+    const auto fixture = beat::leveler::harness::makeSynthetic(48000, 1);
+    const auto& mono = fixture.audio.channels[0];
+    std::vector<float> quieter(mono);
+    for (auto& sample : quieter)
+        sample *= 0.25f;
+    LevelerParameters parameters { 1.0f, false, -20.0f, 1.0f, 24.0f, 24.0f };
+    parameters.source = DetectionSource::right;
+    const auto result = renderLeveler({ mono, quieter }, fixture.audio.sampleRate, parameters, { 64 });
+    REQUIRE(result.measurements.size() == fixture.hits.size());
+    const auto latency = static_cast<std::size_t>(std::llround(0.056 * fixture.audio.sampleRate));
+    const auto source = static_cast<std::size_t>(fixture.hits.front().onsetSample) + 100;
+    const auto leftGain = result.output[0][source + latency] / mono[source];
+    const auto rightGain = result.output[1][source + latency] / quieter[source];
+    REQUIRE(leftGain == Catch::Approx(rightGain).margin(1.0e-5));
+}
