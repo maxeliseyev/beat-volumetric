@@ -50,7 +50,8 @@ public:
     {
         return hitTelemetry.copy(destination, count);
     }
-    bool copyScope(HitScope::Frame& destination) const noexcept
+    // Editor thread only.
+    bool copyScope(HitScope::Frame& destination) noexcept
     {
         return hitScope.copyFrame(destination);
     }

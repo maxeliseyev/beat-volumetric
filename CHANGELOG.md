@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.1
+
+- The scope no longer shows a picture stitched from two moments. The audio thread used to hand frames to the editor through two slots and could overwrite the slot the editor was still copying; frames now go through a triple buffer, so every copy is one whole frame. The sound was never affected.
+- After the host prepares or stops the plugin, the scope starts from an empty picture instead of keeping the last one.
+
 ## 0.15.0
 
 - Stereo / Mono switch in the header (`channel_mode`). Stereo measures both channels and the scope shows left and right as two lines in IN and in OUT. Mono shows one line per lane and, with a stereo input, listens to the channel chosen next to it: L, R or L+R (`mono_channel`, default L+R, the former Mid). The scope shows that same signal. On a mono track the scope always shows one line. The gain is still one scalar on every channel.
