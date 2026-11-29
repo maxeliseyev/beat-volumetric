@@ -169,3 +169,20 @@ TEST_CASE("A mono track never splits the lanes", "[scope]")
     REQUIRE(scope.copyFrame(frame));
     CHECK_FALSE(frame.stereo);
 }
+
+TEST_CASE("Reset hands the editor an empty picture instead of the old one", "[scope]")
+{
+    HitScope scope;
+    scope.prepare(48000.0, 0);
+    std::vector<float> signal(512, 0.3f);
+    scope.noteDry(signal.data(), nullptr, signal.size(), 0);
+    scope.noteWet(signal.data(), nullptr, signal.size(), 0, {});
+    HitScope::Frame frame;
+    REQUIRE(scope.copyFrame(frame));
+    REQUIRE(frame.hasSignal);
+
+    scope.reset();
+    REQUIRE(scope.copyFrame(frame));
+    CHECK_FALSE(frame.hasSignal);
+    CHECK_FALSE(frame.input[0][0].touched);
+}

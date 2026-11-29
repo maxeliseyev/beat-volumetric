@@ -1,8 +1,9 @@
 #pragma once
 
+#include "SnapshotBuffer.h"
+
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -10,8 +11,9 @@
 
 // Two bars of input and output, painted in place like a scroll-locked
 // oscilloscope. In stereo each lane holds left and right separately; in mono
-// it holds (L+R)/2 in the first channel. The audio thread only writes preallocated columns. A torn
-// read can drop a picture and does not affect audio.
+// it holds (L+R)/2 in the first channel. The audio thread only writes preallocated columns and
+// hands each finished picture to the editor through a triple buffer, so the
+// editor never sees half of one picture and half of the next.
 class HitScope
 {
 public:
@@ -76,10 +78,10 @@ public:
 
     void reset() noexcept
     {
+        // The editor may be copying while the host prepares, so the empty
+        // picture goes through the buffer like any other.
         building = {};
-        slots[0] = {};
-        slots[1] = {};
-        publishedIndex.store(-1, std::memory_order_relaxed);
+        snapshots.publish(building);
         writeColumn = -1;
         haveClock = false;
         blockOrigin = 0;
@@ -155,13 +157,10 @@ public:
         publish(clock);
     }
 
-    bool copyFrame(Frame& destination) const noexcept
+    // Editor side; one reader at a time.
+    bool copyFrame(Frame& destination) noexcept
     {
-        const auto index = publishedIndex.load(std::memory_order_acquire);
-        if (index < 0)
-            return false;
-        destination = slots[static_cast<std::size_t>(index)];
-        return true;
+        return snapshots.copyLatest(destination);
     }
 
 private:
@@ -306,10 +305,7 @@ private:
         building.spanSeconds = clock.musical && clock.bpm > 1.0
                                    ? static_cast<float>(windowQuarters(clock) * 60.0 / clock.bpm)
                                    : 2.0f;
-        const auto current = publishedIndex.load(std::memory_order_relaxed);
-        const auto write = current == 0 ? 1 : 0;
-        slots[static_cast<std::size_t>(write)] = building;
-        publishedIndex.store(write, std::memory_order_release);
+        snapshots.publish(building);
     }
 
     double rate = 48000.0;
@@ -323,6 +319,5 @@ private:
     std::int64_t blockOrigin = 0;
     double expectedPpq = 0.0;
     Frame building {};
-    std::array<Frame, 2> slots {};
-    std::atomic<int> publishedIndex { -1 };
+    SnapshotBuffer<Frame> snapshots;
 };
