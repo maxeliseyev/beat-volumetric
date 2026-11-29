@@ -389,8 +389,8 @@ parallel rendering и offline bounce, максимальное запаздыв�
 | Шаг | Ветка | Содержание | Готово, когда |
 |---|---|---|---|
 | 0 | `docs/rust-adoption` | Решение 0002, этот раздел, правила в AGENTS.md | Принято ревью |
-| 1 | `chore/rust-build` | `rust/` workspace, `rust-toolchain.toml`, Corrosion по commit, опция CMake, `cbindgen`, universal binary, подпись в `package-macos.sh` | `make test` с `ON` и `OFF`; C++-тест вызывает функцию из Rust; `lipo -info` показывает arm64 и x86_64 |
-| 2 | `feat/rust-telemetry` | `SnapshotBuffer`, `LevelTap`, `HitTelemetry`, `HitScope` на Rust | Существующие C++-тесты телеметрии проходят через FFI; стресс-тест без рваных кадров; `assert_no_alloc` вокруг записи |
+| 1 ✓ | `chore/rust-build` | `rust/` workspace с `beat-leveler-ffi`, `rust-toolchain.toml`, `cmake/Rust.cmake` вместо Corrosion, опция CMake, `cbindgen` и проверка заголовка, universal binary | `make test` с `ON` и `OFF`; C++-тест вызывает функцию из Rust; `lipo -info` показывает arm64 и x86_64 |
+| 2 | `feat/rust-telemetry` | Появляется `beat-leveler-core`: `SnapshotBuffer`, `LevelTap`, `HitTelemetry`, `HitScope` на Rust; плагин линкует Rust за опцией | Существующие C++-тесты телеметрии проходят через FFI; стресс-тест без рваных кадров; `assert_no_alloc` вокруг записи; `make app` подписывает плагин с Rust (static, без вложенных dylib) |
 | 3 | `feat/rust-dsp-leaves` | `beat-event`, `GainStage`, `AnalysisFilter`, `DelayLine`, `LengthMacro`; core в `no_std` без `alloc` | Оракул C++ ↔ Rust побитово на синтетике, при разных разбиениях на блоки и 44.1–192 кГц |
 | 4 | `feat/rust-detector-meter` | `StreamingDetector`, `HitLevelMeter`, эталонные векторы контракта | Оракул: те же события (`onsetSample`, `id`, `confidence`) и измерения |
 | 5 | `feat/rust-leveler` | `StreamingAnalyzer`, `StreamingLeveler`, подключение к `PluginProcessor` и `tools/` за опцией | Оракул по выходу и gain; `test_streaming_contract` через FFI; `make bench` совпадает |

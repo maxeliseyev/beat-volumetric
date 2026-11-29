@@ -1,0 +1,29 @@
+# Rust part of Beat Volumetric: see docs/decisions/0002-rust-core.md.
+# beat-event and beat-leveler-core join the workspace when they get code
+# (steps 2-3 in docs/plan.md, "Перенос ядра на Rust").
+[workspace]
+resolver = "3"
+members = ["beat-leveler-ffi"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+# The audio thread must not panic: with panic = "abort" a panic takes the host down.
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true

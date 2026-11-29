@@ -11,6 +11,7 @@
 /dist/
 /.cache/
 cmake-build-*/
+/rust/target/
 _deps/
 CMakeUserPresets.json
 compile_commands.json
