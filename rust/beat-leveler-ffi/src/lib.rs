@@ -4,6 +4,10 @@
 //! here. The C header `include/beat_leveler_ffi.h` is generated from this file
 //! by cbindgen (`make rust-header`) and checked by ctest.
 //!
+//! The event contract (`OnsetEvent`, `EventProvenance`) comes from the
+//! `beat-event` crate and is in the header for C++ to check its own layout
+//! against; no function takes it yet.
+//!
 //! Memory is allocated only by the `*_new` functions and freed only by the
 //! `*_free` functions; nothing else allocates, locks or waits, so everything
 //! else may run on the audio thread. Handles are opaque and never null after a
@@ -12,6 +16,10 @@
 use core::cell::UnsafeCell;
 use core::slice;
 
+mod dsp;
+pub use beat_event::{EventProvenance, OnsetEvent};
+pub use dsp::*;
+
 use beat_leveler_core::{
     HitSample, HitTelemetry, LevelReading, LevelTap, MAX_SCOPE_LATENCY, ScopeClock, ScopeFrame,
     ScopeLanes, ScopeWriter, SnapshotBuffer, Zeroable, zeroed_in,
@@ -19,7 +27,7 @@ use beat_leveler_core::{
 
 /// Version of this C ABI. Bump it on any incompatible change to the functions
 /// or types below; C++ compares it with the value in the header it was built with.
-pub const BEAT_LEVELER_FFI_ABI_VERSION: u32 = 2;
+pub const BEAT_LEVELER_FFI_ABI_VERSION: u32 = 3;
 
 /// The call did what was asked.
 pub const BEAT_LEVELER_STATUS_OK: i32 = 0;

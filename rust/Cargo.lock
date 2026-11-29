@@ -3,6 +3,10 @@
 version = 4
 
 [[package]]
+name = "beat-event"
+version = "0.0.0"
+
+[[package]]
 name = "beat-leveler-core"
 version = "0.0.0"
 
@@ -10,5 +14,6 @@ version = "0.0.0"
 name = "beat-leveler-ffi"
 version = "0.0.0"
 dependencies = [
+ "beat-event",
  "beat-leveler-core",
 ]

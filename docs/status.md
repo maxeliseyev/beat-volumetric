@@ -4,12 +4,19 @@
 
 ## Branch
 
-`feat/rust-telemetry` от `main` (шаг 1 влит в PR #20): шаг 2 переноса на Rust —
-телеметрия редактора. С `BEAT_LEVELER_RUST=OFF` (по умолчанию) сборка та же, что в `main`.
+`feat/rust-dsp-leaves` от `main` (шаг 2 влит в PR #21): шаг 3 переноса на Rust — листовые
+блоки DSP и оракул. С `BEAT_LEVELER_RUST=OFF` (по умолчанию) звук тот же, что в `main`,
+кроме последних битов из-за `-ffp-contract=off` (см. «Проверено»).
 Не влита старая ветка `feat/real-kit-manifest` (сентябрь, конфликтует с `main`).
 
 ## Now
 
+- Шаг 3 переноса на Rust: `GainStage`, `AnalysisFilter`, `DelayLine` и `LengthMacro` в
+  `beat-leveler-core`, крейт `beat-event` с `OnsetEvent` и `EventProvenance` (раскладка
+  сверяется с `src/dsp/Event.h` в `test_rust_ffi.cpp`). C ABI версии 3, адаптер
+  `src/rust/RustDsp.h`. С `RUST=ON` плагин берёт из Rust In/Out Gain и Length → Hold и
+  Release. Оракул `tests/test_rust_oracle.cpp` требует побитового совпадения C++ и Rust;
+  для этого `beat_leveler_dsp` теперь собирается с `-ffp-contract=off`.
 - Шаг 2 переноса на Rust: крейт `beat-leveler-core` (`no_std` без `alloc`) — порты
   `SnapshotBuffer`, `LevelTap`, `HitTelemetry` и писателя `HitScope` с тем же
   поведением. C ABI в `beat-leveler-ffi`: opaque handles, `*_new`/`*_free` — единственные
@@ -68,11 +75,16 @@
 
 ## Next
 
-Перенос на Rust, шаг 3 (`feat/rust-dsp-leaves`): `beat-event`, `GainStage`,
-`AnalysisFilter`, `DelayLine`, `LengthMacro` и тест-оракул C++ ↔ Rust; с ним
-`beat_leveler_dsp` собирается с `-ffp-contract=off`, численные отчёты `make bench` до и
-после сравниваются с допуском. До шага 4 разобрать в C++ повторное срабатывание
-детектора на хвосте (ниже), чтобы не смешивать исправление с переносом.
+Перенос на Rust, шаг 4 (`feat/rust-detector-meter`): `StreamingDetector`, `HitLevelMeter`,
+`DetectionSource`, формула спектрального потока в `beat-event` и эталонные векторы
+контракта. Перед ним в C++ разобрать повторное срабатывание детектора на хвосте
+(ниже), чтобы не смешивать исправление с переносом.
+
+Найден оракулом, не исправлен: `GainStage` с целью NaN перезапускает рампу в каждом
+блоке (`NaN != NaN`), и результат зависит от разбиения на блоки (инвариант 9). В
+плагине цель — параметр APVTS и NaN не бывает, но блок обязан это переносить.
+Исправить отдельным `fix/`-PR в обеих копиях сразу (считать NaN равным прежней
+цели или единице) с тестом; оракул сейчас сравнивает NaN только при одинаковых блоках.
 
 Открыть плагин с `RUST=ON` в DAW: метры, отметки ударов и осциллограф ведут себя как
 в 0.15.1, в том числе после остановки транспорта и смены частоты.
@@ -95,6 +107,20 @@
 
 ## Проверено
 
+- Шаг 3 Rust: `make test RUST=ON` (release) и `make CONFIG=debug test RUST=ON` — 6/6,
+  `make test RUST=OFF` — 2/2. Оракул: LengthMacro на 300 010 значениях (сетка 0–1,
+  случайные битовые шаблоны, NaN, ±inf), GainStage, AnalysisFilter и DelayLine при
+  44,1/48/88,2/96/176,4/192 кГц, 1 и 2 канала, C++ и Rust на разных разбиениях
+  (1/127/511/64, 2048, 7/1000/33), смена параметров, reset, отдельные буферы против
+  обработки на месте — побитово. Universal (`build/universal`): оракул проходит на arm64
+  и на x86_64 под Rosetta. Без `-ffp-contract=off` оракул падал у AnalysisFilter
+  (последний бит, например −0.00253548915 против −0.00253548939); DelayLine и
+  LengthMacro совпадали и без флага. `make bench` до и после флага — WAV и CSV
+  побитово равны (48 кГц моно, 44,1 кГц стерео; стенд не меняет звук). Отдельный
+  прогон `StreamingLeveler` (синтетические удары, 44,1–192 кГц, блоки 127/1/511/64):
+  выход отличается не больше чем на 1,19·10⁻⁷, около −139 dB от пика, gain — не
+  больше 2·10⁻⁶ dB. `no_alloc.rs` расширен на все функции новых блоков. Плагин с Rust в
+  DAW не проверялся.
 - Шаг 2 Rust: `make test RUST=ON` (release) и `make CONFIG=debug test RUST=ON` — 6/6,
   `make test RUST=OFF` — 2/2. С `ON` тесты `[meter]`, `[telemetry]`, `[scope]` идут по
   C++ и по Rust через C ABI (20 случаев, 146 проверок). Новый стресс-тест осциллографа

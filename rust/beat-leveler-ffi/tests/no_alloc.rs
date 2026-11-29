@@ -82,6 +82,13 @@ fn the_audio_thread_side_never_allocates() {
     let tap = beat_leveler_level_tap_new();
     let telemetry = beat_leveler_hit_telemetry_new();
     let scope = beat_leveler_scope_new();
+    let gain = beat_leveler_gain_stage_new();
+    let filter = beat_leveler_analysis_filter_new();
+    let line = beat_leveler_delay_line_new();
+    let mut audio_left = left.clone();
+    let mut audio_right = right.clone();
+    let mut analysis_left = vec![0.0f32; block];
+    let mut analysis_right = vec![0.0f32; block];
 
     // SAFETY: the handles are live and used from this thread only; every
     // buffer holds `block` samples.
@@ -92,6 +99,16 @@ fn the_audio_thread_side_never_allocates() {
         );
         beat_leveler_level_tap_reset(tap);
         beat_leveler_hit_telemetry_clear(telemetry);
+        beat_leveler_gain_stage_prepare(gain, 48000.0, 20.0);
+        beat_leveler_analysis_filter_prepare(filter, 48000.0);
+        assert_eq!(
+            beat_leveler_delay_line_prepare(line, 2, 2688),
+            BEAT_LEVELER_STATUS_OK
+        );
+        assert_eq!(
+            beat_leveler_delay_line_set_delay(line, 2688),
+            BEAT_LEVELER_STATUS_OK
+        );
         for (index, lanes) in (0..400).zip(
             [
                 BEAT_LEVELER_SCOPE_LANES_STEREO,
@@ -108,6 +125,26 @@ fn the_audio_thread_side_never_allocates() {
             } else {
                 ptr::null()
             };
+            let audio = [audio_left.as_mut_ptr(), audio_right.as_mut_ptr()];
+            let analysis = [analysis_left.as_mut_ptr(), analysis_right.as_mut_ptr()];
+            beat_leveler_gain_stage_process(
+                gain,
+                audio.as_ptr(),
+                2,
+                block,
+                (index % 7) as f32 - 3.0,
+            );
+            beat_leveler_analysis_filter_set_cutoff(filter, (index % 5) as f32 * 100.0);
+            beat_leveler_analysis_filter_process(
+                filter,
+                channels.as_ptr(),
+                analysis.as_ptr(),
+                2,
+                block,
+            );
+            beat_leveler_delay_line_process(line, channels.as_ptr(), audio.as_ptr(), block);
+            beat_leveler_length_hold_ms(index as f32 / 400.0);
+            beat_leveler_length_release_ms(index as f32 / 400.0);
             beat_leveler_scope_note_dry(scope, left.as_ptr(), right.as_ptr(), block, start);
             beat_leveler_level_tap_note(tap, channels.as_ptr(), 2, block);
             beat_leveler_hit_telemetry_push(telemetry, start, -12.0, 1.5, -10.0);
@@ -128,6 +165,9 @@ fn the_audio_thread_side_never_allocates() {
             beat_leveler_scope_copy_frame(scope, frame);
         }
         beat_leveler_scope_reset(scope);
+        beat_leveler_analysis_filter_reset(filter);
+        beat_leveler_delay_line_reset(line);
+        beat_leveler_gain_stage_reset(gain, 0.0);
     });
     assert_eq!(calls, 0, "allocator calls on the audio-thread side");
 
@@ -141,6 +181,9 @@ fn the_audio_thread_side_never_allocates() {
 
     // SAFETY: the handles are live and unused elsewhere.
     unsafe {
+        beat_leveler_delay_line_free(line);
+        beat_leveler_analysis_filter_free(filter);
+        beat_leveler_gain_stage_free(gain);
         beat_leveler_scope_free(scope);
         beat_leveler_hit_telemetry_free(telemetry);
         beat_leveler_level_tap_free(tap);

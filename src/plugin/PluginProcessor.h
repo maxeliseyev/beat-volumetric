@@ -8,6 +8,7 @@
 #include "LevelTap.h"
 #if BEAT_LEVELER_RUST
 #include "RustTelemetry.h"
+#include "rust/RustDsp.h"
 #endif
 
 #include <array>
@@ -72,12 +73,17 @@ public:
     LevelTap::Reading takeOutputLevels() noexcept { return outputLevels.take(); }
 
 private:
-    // The telemetry the editor reads: Rust with BEAT_LEVELER_RUST, C++ otherwise.
+    // Ported blocks: Rust with BEAT_LEVELER_RUST, C++ otherwise. The rest of
+    // the DSP is still C++ (docs/plan.md, "Перенос ядра на Rust").
 #if BEAT_LEVELER_RUST
+    using Gain = beat::leveler::rust::GainStage;
+    using Length = beat::leveler::rust::LengthMacro;
     using Levels = beat::leveler::rust::LevelTap;
     using Hits = beat::leveler::rust::HitTelemetry;
     using Scope = beat::leveler::rust::HitScope;
 #else
+    using Gain = beat::leveler::GainStage;
+    using Length = beat::leveler::LengthMacro;
     using Levels = LevelTap;
     using Hits = HitTelemetry;
     using Scope = HitScope;
@@ -88,8 +94,8 @@ private:
 
     juce::AudioProcessorValueTreeState parameters;
     beat::leveler::StreamingLeveler leveler;
-    beat::leveler::GainStage inputGain;
-    beat::leveler::GainStage outputGain;
+    Gain inputGain;
+    Gain outputGain;
     std::array<beat::leveler::OnsetEvent, 32> events {};
     std::array<beat::leveler::HitMeasurement, 32> measurements {};
     std::atomic<std::uint64_t> hitCount { 0 };

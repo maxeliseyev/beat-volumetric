@@ -1,6 +1,7 @@
-#include "dsp/AnalysisFilter.h"
+#include "Implementations.h"
 #include "dsp/HitLevelMeter.h"
 
+#include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
@@ -88,12 +89,12 @@ TEST_CASE("Analysis filter at 0 Hz passes the signal unchanged")
     CHECK(measurement.weightedRms == measurement.rms);
 }
 
-TEST_CASE("Analysis filter does not depend on block size")
+TEMPLATE_TEST_CASE("Analysis filter does not depend on block size", "[filter]", BEAT_LEVELER_ANALYSIS_FILTERS)
 {
     const auto signal = kick(70.0);
     auto run = [&](std::size_t block)
     {
-        AnalysisFilter filter;
+        TestType filter;
         filter.prepare(rate);
         filter.setCutoff(150.0f);
         std::vector<float> out(signal.size());

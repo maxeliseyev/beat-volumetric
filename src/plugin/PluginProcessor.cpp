@@ -114,7 +114,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout BeatVolumetricAudioProcessor
         juce::AudioParameterFloatAttributes()
             .withStringFromValueFunction([](float value, int)
             {
-                return juce::String(juce::roundToInt(beat::leveler::LengthMacro::holdMs(value))) + " ms";
+                return juce::String(juce::roundToInt(Length::holdMs(value))) + " ms";
             })
             .withValueFromStringFunction([](const juce::String& text)
             {
@@ -319,14 +319,14 @@ float BeatVolumetricAudioProcessor::effectiveHoldMs() const noexcept
 {
     if (customTiming(timingParameter))
         return holdParameter != nullptr ? holdParameter->load(std::memory_order_relaxed) : 120.0f;
-    return beat::leveler::LengthMacro::holdMs(lengthValue(lengthParameter));
+    return Length::holdMs(lengthValue(lengthParameter));
 }
 
 float BeatVolumetricAudioProcessor::effectiveReleaseMs() const noexcept
 {
     if (customTiming(timingParameter))
         return releaseParameter != nullptr ? releaseParameter->load(std::memory_order_relaxed) : 8.0f;
-    return beat::leveler::LengthMacro::releaseMs(lengthValue(lengthParameter));
+    return Length::releaseMs(lengthValue(lengthParameter));
 }
 
 juce::AudioProcessorEditor* BeatVolumetricAudioProcessor::createEditor()

@@ -8,7 +8,7 @@ target_link_libraries(beat_leveler_tests PRIVATE beat_leveler_harness
 add_test(NAME beat_leveler_tests COMMAND beat_leveler_tests)
 
 if(BEAT_LEVELER_RUST)
-    target_sources(beat_leveler_tests PRIVATE test_rust_ffi.cpp)
+    target_sources(beat_leveler_tests PRIVATE test_rust_ffi.cpp test_rust_oracle.cpp)
     target_link_libraries(beat_leveler_tests PRIVATE beat_leveler_ffi)
     beat_leveler_add_rust_tests()
 endif()
