@@ -4,6 +4,10 @@ target_link_libraries(beat_leveler_harness PUBLIC beat_leveler_dsp
     PRIVATE beat_leveler_warnings)
 target_compile_definitions(beat_leveler_harness PRIVATE
     BEAT_LEVELER_VERSION="${PROJECT_VERSION}")
+if(BEAT_LEVELER_RUST)
+    # The analyzer from rust/beat-leveler-core (decision 0002).
+    target_link_libraries(beat_leveler_harness PRIVATE beat_leveler_ffi)
+endif()
 
 if(BEAT_LEVELER_BUILD_TOOLS)
     add_library(beat_leveler_wav STATIC WavFiles.cpp)

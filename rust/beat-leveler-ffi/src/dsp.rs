@@ -39,7 +39,7 @@ const _: () = {
 ///
 /// `handle` is null or came from the matching `*_new`, was not freed, and no
 /// other call on it runs now.
-unsafe fn exclusive<'a, T>(handle: *mut T) -> Option<&'a mut T> {
+pub(crate) unsafe fn exclusive<'a, T>(handle: *mut T) -> Option<&'a mut T> {
     // SAFETY: by the caller.
     unsafe { handle.as_mut() }
 }
@@ -49,7 +49,7 @@ unsafe fn exclusive<'a, T>(handle: *mut T) -> Option<&'a mut T> {
 /// # Safety
 ///
 /// `handle` is null or came from `Box::into_raw` and is not used again.
-unsafe fn free<T>(handle: *mut T) {
+pub(crate) unsafe fn free<T>(handle: *mut T) {
     if !handle.is_null() {
         // SAFETY: by the caller.
         drop(unsafe { Box::from_raw(handle) });
@@ -67,7 +67,7 @@ unsafe fn free<T>(handle: *mut T) {
 /// pointers, each to `samples` samples. An input channel is either the same
 /// buffer as its output channel or does not overlap it; output channels do
 /// not overlap each other. Nothing else touches them during the call.
-unsafe fn in_place<'a>(
+pub(crate) unsafe fn in_place<'a>(
     input: *const *const f32,
     output: *const *mut f32,
     count: usize,

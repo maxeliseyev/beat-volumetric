@@ -12,7 +12,9 @@
 #include "dsp/GainStage.h"
 #include "dsp/HitLevelMeter.h"
 #include "dsp/LengthMacro.h"
+#include "dsp/StreamingAnalyzer.h"
 #include "dsp/StreamingDetector.h"
+#include "dsp/StreamingLeveler.h"
 
 #if BEAT_LEVELER_RUST
 #include "RustTelemetry.h"
@@ -26,6 +28,8 @@
 #define BEAT_LEVELER_LENGTH_MACROS beat::leveler::LengthMacro, beat::leveler::rust::LengthMacro
 #define BEAT_LEVELER_DETECTORS beat::leveler::StreamingDetector, beat::leveler::rust::StreamingDetector
 #define BEAT_LEVELER_HIT_LEVEL_METERS beat::leveler::HitLevelMeter, beat::leveler::rust::HitLevelMeter
+#define BEAT_LEVELER_ANALYZERS beat::leveler::StreamingAnalyzer, beat::leveler::rust::StreamingAnalyzer
+#define BEAT_LEVELER_LEVELERS beat::leveler::StreamingLeveler, beat::leveler::rust::StreamingLeveler
 #else
 #define BEAT_LEVELER_LEVEL_TAPS LevelTap
 #define BEAT_LEVELER_HIT_TELEMETRIES HitTelemetry
@@ -36,4 +40,6 @@
 #define BEAT_LEVELER_LENGTH_MACROS beat::leveler::LengthMacro
 #define BEAT_LEVELER_DETECTORS beat::leveler::StreamingDetector
 #define BEAT_LEVELER_HIT_LEVEL_METERS beat::leveler::HitLevelMeter
+#define BEAT_LEVELER_ANALYZERS beat::leveler::StreamingAnalyzer
+#define BEAT_LEVELER_LEVELERS beat::leveler::StreamingLeveler
 #endif

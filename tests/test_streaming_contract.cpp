@@ -58,6 +58,7 @@ struct LevelerRender
     std::vector<HitMeasurement> measurements;
 };
 
+template <typename Leveler>
 LevelerRender renderLeveler(const std::vector<std::vector<float>>& input,
                             int sampleRate,
                             const LevelerParameters& parameters,
@@ -65,7 +66,7 @@ LevelerRender renderLeveler(const std::vector<std::vector<float>>& input,
 {
     LevelerRender result;
     result.output.assign(input.size(), std::vector<float>(input.front().size(), 0.0f));
-    StreamingLeveler leveler;
+    Leveler leveler;
     leveler.prepare(sampleRate, input.size());
     std::array<const float*, 2> source {};
     std::array<float*, 2> destination {};
@@ -177,13 +178,13 @@ TEST_CASE("An event is late when its decision misses the delayed attack deadline
     REQUIRE_FALSE(isReadyBeforeAttack(event, 1960, 1000));
 }
 
-TEST_CASE("Streaming leveler keeps unity gain while applying the declared lookahead")
+TEMPLATE_TEST_CASE("Streaming leveler keeps unity gain while applying the declared lookahead", "[leveler]", BEAT_LEVELER_LEVELERS)
 {
     const auto fixture = beat::leveler::harness::makeSynthetic(48000, 2);
     const LevelerParameters parameters { 0.0f, false, -12.0f, 1.0f, 6.0f, 12.0f };
-    const auto rendered = renderLeveler(fixture.audio.channels, fixture.audio.sampleRate,
+    const auto rendered = renderLeveler<TestType>(fixture.audio.channels, fixture.audio.sampleRate,
                                         parameters, { 127, 1, 511 });
-    StreamingLeveler reference;
+    TestType reference;
     reference.prepare(fixture.audio.sampleRate, fixture.audio.channels.size());
     const auto latency = reference.latencySamples();
     REQUIRE(rendered.events.size() == fixture.hits.size());
@@ -198,18 +199,18 @@ TEST_CASE("Streaming leveler keeps unity gain while applying the declared lookah
     }
 
     const LevelerParameters dryParameters { 1.0f, false, -12.0f, 0.0f, 6.0f, 12.0f };
-    const auto dry = renderLeveler(fixture.audio.channels, fixture.audio.sampleRate,
+    const auto dry = renderLeveler<TestType>(fixture.audio.channels, fixture.audio.sampleRate,
                                    dryParameters, { 256 });
     REQUIRE(dry.output == rendered.output);
 }
 
-TEST_CASE("Streaming leveler applies one common measured gain independent of host blocks")
+TEMPLATE_TEST_CASE("Streaming leveler applies one common measured gain independent of host blocks", "[leveler]", BEAT_LEVELER_LEVELERS)
 {
     const auto fixture = beat::leveler::harness::makeSynthetic(48000, 2);
     const LevelerParameters parameters { 0.5f, false, -12.0f, 1.0f, 6.0f, 12.0f };
-    const auto single = renderLeveler(fixture.audio.channels, fixture.audio.sampleRate,
+    const auto single = renderLeveler<TestType>(fixture.audio.channels, fixture.audio.sampleRate,
                                       parameters, { 1 });
-    const auto varied = renderLeveler(fixture.audio.channels, fixture.audio.sampleRate,
+    const auto varied = renderLeveler<TestType>(fixture.audio.channels, fixture.audio.sampleRate,
                                       parameters, { 127, 1, 511 });
     REQUIRE(single.output == varied.output);
     REQUIRE(single.measurements.size() == fixture.hits.size());
@@ -249,12 +250,12 @@ float plateauRatio(const std::vector<float>& input,
     return output[best + latency] / input[best];
 }
 
-TEST_CASE("Application window outlasts the measurement horizon and then releases")
+TEMPLATE_TEST_CASE("Application window outlasts the measurement horizon and then releases", "[leveler]", BEAT_LEVELER_LEVELERS)
 {
     const auto fixture = beat::leveler::harness::makeSynthetic(48000, 1);
     const LevelerParameters held { 1.0f, false, -12.0f, 1.0f, 24.0f, 24.0f, 120.0f };
-    const auto single = renderLeveler(fixture.audio.channels, fixture.audio.sampleRate, held, { 1 });
-    const auto varied = renderLeveler(fixture.audio.channels, fixture.audio.sampleRate,
+    const auto single = renderLeveler<TestType>(fixture.audio.channels, fixture.audio.sampleRate, held, { 1 });
+    const auto varied = renderLeveler<TestType>(fixture.audio.channels, fixture.audio.sampleRate,
                                       held, { 127, 1, 511 });
     REQUIRE(single.output == varied.output);
     REQUIRE(single.measurements.size() == fixture.hits.size());
@@ -269,7 +270,7 @@ TEST_CASE("Application window outlasts the measurement horizon and then releases
     REQUIRE(std::abs(onset - fixture.hits.front().onsetSample) <= ms(1.0));
     REQUIRE(measurement.windowSamples < static_cast<std::size_t>(ms(35.0)));
 
-    StreamingLeveler reference;
+    TestType reference;
     reference.prepare(sampleRate, 1);
     const auto latency = reference.latencySamples();
     const auto measuredDb = 20.0f * std::log10(measurement.weightedRms);
@@ -283,13 +284,13 @@ TEST_CASE("Application window outlasts the measurement horizon and then releases
     REQUIRE(pastMeasurement == Catch::Approx(expectedGain).margin(1.0e-4));
 
     const LevelerParameters brief { 1.0f, false, -12.0f, 1.0f, 24.0f, 24.0f, 20.0f };
-    const auto releasedEarly = renderLeveler(fixture.audio.channels, sampleRate, brief, { 64 });
+    const auto releasedEarly = renderLeveler<TestType>(fixture.audio.channels, sampleRate, brief, { 64 });
     const auto afterBriefWindow = plateauRatio(fixture.audio.channels[0], releasedEarly.output[0],
                                                onset + ms(35.0), onset + ms(50.0), latency);
     REQUIRE(afterBriefWindow == Catch::Approx(1.0f).margin(1.0e-4));
 
     const LevelerParameters mid { 1.0f, false, -12.0f, 1.0f, 24.0f, 24.0f, 40.0f };
-    const auto returns = renderLeveler(fixture.audio.channels, sampleRate, mid, { 64 });
+    const auto returns = renderLeveler<TestType>(fixture.audio.channels, sampleRate, mid, { 64 });
     const auto onPlateau = plateauRatio(fixture.audio.channels[0], returns.output[0],
                                         onset + ms(10.0), onset + ms(25.0), latency);
     const auto afterReturn = plateauRatio(fixture.audio.channels[0], returns.output[0],
@@ -298,7 +299,7 @@ TEST_CASE("Application window outlasts the measurement horizon and then releases
     REQUIRE(afterReturn == Catch::Approx(1.0f).margin(1.0e-4));
 }
 
-TEST_CASE("Release length and curve shape the return to unity")
+TEMPLATE_TEST_CASE("Release length and curve shape the return to unity", "[leveler]", BEAT_LEVELER_LEVELERS)
 {
     const auto fixture = beat::leveler::harness::makeSynthetic(48000, 1);
     const auto sampleRate = fixture.audio.sampleRate;
@@ -311,13 +312,13 @@ TEST_CASE("Release length and curve shape the return to unity")
     auto curved = linear;
     curved.releaseCurve = ReleaseCurve::curved;
 
-    const auto linearRender = renderLeveler(fixture.audio.channels, sampleRate, linear, { 64 });
-    const auto curvedRender = renderLeveler(fixture.audio.channels, sampleRate, curved, { 64 });
-    const auto varied = renderLeveler(fixture.audio.channels, sampleRate, curved, { 127, 1, 511 });
+    const auto linearRender = renderLeveler<TestType>(fixture.audio.channels, sampleRate, linear, { 64 });
+    const auto curvedRender = renderLeveler<TestType>(fixture.audio.channels, sampleRate, curved, { 64 });
+    const auto varied = renderLeveler<TestType>(fixture.audio.channels, sampleRate, curved, { 127, 1, 511 });
     REQUIRE(curvedRender.output == varied.output);
 
     const auto onset = linearRender.measurements.front().event.onsetSample;
-    StreamingLeveler reference;
+    TestType reference;
     reference.prepare(sampleRate, 1);
     const auto latency = reference.latencySamples();
     const auto measuredDb = 20.0f * std::log10(linearRender.measurements.front().weightedRms);
@@ -336,7 +337,7 @@ TEST_CASE("Release length and curve shape the return to unity")
     REQUIRE(at(curvedRender, 70.0) == Catch::Approx(1.0f + (plateau - 1.0f) * 0.1464f).margin(0.03f * std::abs(plateau - 1.0f)));
 }
 
-TEST_CASE("Leveling mode restricts the direction of the gain")
+TEMPLATE_TEST_CASE("Leveling mode restricts the direction of the gain", "[leveler]", BEAT_LEVELER_LEVELERS)
 {
     const auto fixture = beat::leveler::harness::makeSynthetic(48000, 1);
     std::vector<float> measured;
@@ -344,7 +345,7 @@ TEST_CASE("Leveling mode restricts the direction of the gain")
     {
         LevelerParameters parameters { 1.0f, false, target, 1.0f, 24.0f, 24.0f };
         parameters.mode = mode;
-        StreamingLeveler leveler;
+        TestType leveler;
         leveler.prepare(fixture.audio.sampleRate, 1);
         std::vector<float> output(fixture.audio.channels[0].size());
         std::array<OnsetEvent, 32> events {};
@@ -384,7 +385,7 @@ TEST_CASE("Leveling mode restricts the direction of the gain")
     }
 }
 
-TEST_CASE("Detection source decides which stereo hits are heard")
+TEMPLATE_TEST_CASE("Detection source decides which stereo hits are heard", "[leveler]", BEAT_LEVELER_LEVELERS)
 {
     const auto fixture = beat::leveler::harness::makeSynthetic(48000, 1);
     const auto& mono = fixture.audio.channels[0];
@@ -397,7 +398,7 @@ TEST_CASE("Detection source decides which stereo hits are heard")
     {
         LevelerParameters parameters { 1.0f, false, -12.0f, 1.0f, 24.0f, 24.0f };
         parameters.source = source;
-        return renderLeveler(input, fixture.audio.sampleRate, parameters, { 64 }).measurements.size();
+        return renderLeveler<TestType>(input, fixture.audio.sampleRate, parameters, { 64 }).measurements.size();
     };
     const auto expected = fixture.hits.size();
 
@@ -409,7 +410,7 @@ TEST_CASE("Detection source decides which stereo hits are heard")
     REQUIRE(count(side, DetectionSource::mid) == 0);
 }
 
-TEST_CASE("Left and Right listen to one channel only")
+TEMPLATE_TEST_CASE("Left and Right listen to one channel only", "[leveler]", BEAT_LEVELER_LEVELERS)
 {
     const auto fixture = beat::leveler::harness::makeSynthetic(48000, 1);
     const auto& mono = fixture.audio.channels[0];
@@ -421,7 +422,7 @@ TEST_CASE("Left and Right listen to one channel only")
     {
         LevelerParameters parameters { 1.0f, false, -12.0f, 1.0f, 24.0f, 24.0f };
         parameters.source = source;
-        return renderLeveler(input, fixture.audio.sampleRate, parameters, { 64 }).measurements.size();
+        return renderLeveler<TestType>(input, fixture.audio.sampleRate, parameters, { 64 }).measurements.size();
     };
     const auto expected = fixture.hits.size();
     REQUIRE(count(leftOnly, DetectionSource::left) == expected);
@@ -430,7 +431,7 @@ TEST_CASE("Left and Right listen to one channel only")
     REQUIRE(count(rightOnly, DetectionSource::left) == 0);
 }
 
-TEST_CASE("One-channel detection still applies one gain to both channels")
+TEMPLATE_TEST_CASE("One-channel detection still applies one gain to both channels", "[leveler]", BEAT_LEVELER_LEVELERS)
 {
     const auto fixture = beat::leveler::harness::makeSynthetic(48000, 1);
     const auto& mono = fixture.audio.channels[0];
@@ -439,7 +440,7 @@ TEST_CASE("One-channel detection still applies one gain to both channels")
         sample *= 0.25f;
     LevelerParameters parameters { 1.0f, false, -20.0f, 1.0f, 24.0f, 24.0f };
     parameters.source = DetectionSource::right;
-    const auto result = renderLeveler({ mono, quieter }, fixture.audio.sampleRate, parameters, { 64 });
+    const auto result = renderLeveler<TestType>({ mono, quieter }, fixture.audio.sampleRate, parameters, { 64 });
     REQUIRE(result.measurements.size() == fixture.hits.size());
     const auto latency = static_cast<std::size_t>(std::llround(0.056 * fixture.audio.sampleRate));
     const auto source = static_cast<std::size_t>(fixture.hits.front().onsetSample) + 100;

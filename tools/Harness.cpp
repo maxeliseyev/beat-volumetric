@@ -1,5 +1,8 @@
 #include "Harness.h"
 #include "dsp/StreamingAnalyzer.h"
+#if BEAT_LEVELER_RUST
+#include "rust/RustDsp.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -13,6 +16,18 @@
 
 namespace beat::leveler::harness
 {
+
+namespace
+{
+
+// The Rust port with BEAT_LEVELER_RUST, C++ otherwise (docs/plan.md, "Перенос ядра на Rust").
+#if BEAT_LEVELER_RUST
+using Analyzer = rust::StreamingAnalyzer;
+#else
+using Analyzer = StreamingAnalyzer;
+#endif
+
+} // namespace
 
 std::size_t Audio::frames() const
 {
@@ -86,7 +101,7 @@ RenderResult renderDetailed(const Audio& input, std::span<const std::size_t> blo
     result.audio = { input.sampleRate,
                      std::vector<std::vector<float>>(input.channels.size(),
                                                      std::vector<float>(input.frames())) };
-    StreamingAnalyzer processor;
+    Analyzer processor;
     processor.prepare(input.sampleRate, input.channels.size());
     std::array<const float*, 2> source {};
     std::array<float*, 2> destination {};

@@ -37,6 +37,9 @@ include = ["OnsetEvent", "EventProvenance"]
 "HitLevelMeter" = "BeatLevelerMeter"
 "MeterConfig" = "BeatLevelerMeterConfig"
 "HitMeasurement" = "BeatLevelerHitMeasurement"
+"StreamingAnalyzer" = "BeatLevelerAnalyzer"
+"StreamingLeveler" = "BeatLevelerStreamingLeveler"
+"GainDecision" = "BeatLevelerGainDecision"
 "SCOPE_COLUMNS" = "BEAT_LEVELER_SCOPE_COLUMNS"
 "LEVEL_TAP_CHANNELS" = "BEAT_LEVELER_LEVEL_TAP_CHANNELS"
 

@@ -8,7 +8,7 @@
 
 // Version of this C ABI. Bump it on any incompatible change to the functions
 // or types below; C++ compares it with the value in the header it was built with.
-#define BEAT_LEVELER_FFI_ABI_VERSION 4
+#define BEAT_LEVELER_FFI_ABI_VERSION 5
 
 // The call did what was asked.
 #define BEAT_LEVELER_STATUS_OK 0
@@ -77,6 +77,24 @@
 // Length macro: the Length that gives 120 ms Hold and 8 ms Release.
 #define BEAT_LEVELER_LENGTH_DEFAULT 0.60206
 
+// Release curve: a straight line back to unity.
+#define BEAT_LEVELER_RELEASE_CURVE_LINEAR 0
+
+// Release curve: a raised-cosine knee.
+#define BEAT_LEVELER_RELEASE_CURVE_CURVED 1
+
+// Leveling mode: hits move both ways.
+#define BEAT_LEVELER_MODE_BOTH 0
+
+// Leveling mode: only hits above the target are turned down.
+#define BEAT_LEVELER_MODE_CUT_LOUD 1
+
+// Leveling mode: only hits below the target are turned up.
+#define BEAT_LEVELER_MODE_LIFT_QUIET 2
+
+// Gain decisions one process call reports.
+#define BEAT_LEVELER_DECISIONS 32
+
 // Who placed an event.
 enum BeatEventProvenance
 #if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
@@ -118,9 +136,17 @@ typedef struct BeatLevelerHitTelemetry BeatLevelerHitTelemetry;
 // one thread may note while another takes.
 typedef struct BeatLevelerLevelTap BeatLevelerLevelTap;
 
+// About 330 KB; create it in place with [`crate::zeroed_in`] and
+// [`StreamingAnalyzer::initialize`].
+typedef struct BeatLevelerAnalyzer BeatLevelerAnalyzer;
+
 // About 200 KB; create it in place with [`crate::zeroed_in`] and
 // [`StreamingDetector::initialize`].
 typedef struct BeatLevelerDetector BeatLevelerDetector;
+
+// About 590 KB; create it in place with [`crate::zeroed_in`] and
+// [`StreamingLeveler::initialize`].
+typedef struct BeatLevelerStreamingLeveler BeatLevelerStreamingLeveler;
 
 // What the editor gets from [`LevelTap::take`].
 typedef struct BeatLevelerLevelReading {
@@ -222,6 +248,33 @@ typedef struct BeatLevelerHitMeasurement {
   float weightedRms;
   size_t windowSamples;
 } BeatLevelerHitMeasurement;
+
+// The leveler parameters of one block, with the fields and defaults of
+// `LevelerParameters` in C++. The choices are `BEAT_LEVELER_RELEASE_CURVE_*`,
+// `BEAT_LEVELER_MODE_*` and `BEAT_LEVELER_SOURCE_*`; an unknown value counts
+// as the first one.
+typedef struct BeatLevelerParameters {
+  float strength;
+  bool automaticTarget;
+  float targetDbfs;
+  float mix;
+  float maxBoostDb;
+  float maxCutDb;
+  float holdMs;
+  float releaseMs;
+  uint32_t releaseCurve;
+  uint32_t mode;
+  uint32_t source;
+  float analysisHighPassHz;
+} BeatLevelerParameters;
+
+// What the leveler decided for one hit.
+typedef struct BeatLevelerGainDecision {
+  int64_t onsetSample;
+  float measuredDb;
+  float gainDb;
+  float targetDb;
+} BeatLevelerGainDecision;
 
 #ifdef __cplusplus
 extern "C" {
@@ -725,6 +778,155 @@ float beat_leveler_length_hold_ms(float length);
 
 // Release in ms for a Length from 0 to 1: a fifteenth of Hold.
 float beat_leveler_length_release_ms(float length);
+
+// A new analyzer, not prepared: it hears nothing until `beat_leveler_analyzer_prepare`.
+struct BeatLevelerAnalyzer *beat_leveler_analyzer_new(void);
+
+// Frees an analyzer; null does nothing.
+//
+// # Safety
+//
+// `analyzer` is null or from `beat_leveler_analyzer_new`, not freed yet, and
+// not used again.
+void beat_leveler_analyzer_free(struct BeatLevelerAnalyzer *analyzer);
+
+// Prepares for one or two channels at `sample_rate`. What C++ rejects gives
+// `BEAT_LEVELER_STATUS_INVALID_ARGUMENT`; on an error nothing changes.
+//
+// # Safety
+//
+// `analyzer` is null or a live analyzer that no other call uses now.
+int32_t beat_leveler_analyzer_prepare(struct BeatLevelerAnalyzer *analyzer,
+                                      double sample_rate,
+                                      size_t channel_count);
+
+// Forgets everything heard; later events belong to `epoch` and start at id 1.
+//
+// # Safety
+//
+// `analyzer` is null or a live analyzer that no other call uses now.
+void beat_leveler_analyzer_reset(struct BeatLevelerAnalyzer *analyzer, uint64_t epoch);
+
+// Copies the prepared channels of `input` to `output` (they may be the same
+// buffers) and hears them: up to `event_capacity` events from the start of
+// `events`, up to `measurement_capacity` measurements; returns how many
+// measurements. `source` is one of `BEAT_LEVELER_SOURCE_*`.
+//
+// # Safety
+//
+// `analyzer` is null or a live analyzer that no other call uses now.
+// `input` and `output` are null or hold as many pointers as channels were
+// prepared, each to `sample_count` samples; an input channel is the same
+// buffer as its output channel or does not overlap it. `events` and
+// `measurements` are null or hold `*_capacity` initialised items.
+size_t beat_leveler_analyzer_process(struct BeatLevelerAnalyzer *analyzer,
+                                     const float *const *input,
+                                     float *const *output,
+                                     size_t sample_count,
+                                     struct BeatOnsetEvent *events,
+                                     size_t event_capacity,
+                                     struct BeatLevelerHitMeasurement *measurements,
+                                     size_t measurement_capacity,
+                                     uint32_t source,
+                                     float analysis_high_pass_hz);
+
+// The default parameters (those of a new C++ `LevelerParameters`).
+struct BeatLevelerParameters beat_leveler_default_parameters(void);
+
+// A new leveler, not prepared: it leaves audio as it is until prepared.
+struct BeatLevelerStreamingLeveler *beat_leveler_streaming_leveler_new(void);
+
+// Frees a leveler; null does nothing.
+//
+// # Safety
+//
+// `leveler` is null or from `beat_leveler_streaming_leveler_new`, not freed
+// yet, and not used again.
+void beat_leveler_streaming_leveler_free(struct BeatLevelerStreamingLeveler *leveler);
+
+// Prepares for one or two channels at 8-192 kHz and resets to epoch 0.
+// Anything else gives `BEAT_LEVELER_STATUS_INVALID_ARGUMENT` and changes nothing.
+//
+// # Safety
+//
+// `leveler` is null or a live leveler that no other call uses now.
+int32_t beat_leveler_streaming_leveler_prepare(struct BeatLevelerStreamingLeveler *leveler,
+                                               double sample_rate,
+                                               size_t channel_count);
+
+// Forgets every hit, the delayed audio and the automatic target; later
+// events belong to `epoch`.
+//
+// # Safety
+//
+// `leveler` is null or a live leveler that no other call uses now.
+void beat_leveler_streaming_leveler_reset(struct BeatLevelerStreamingLeveler *leveler,
+                                          uint64_t epoch);
+
+// Levels one block of the prepared channels from `input` into `output`
+// (they may be the same buffers). Events found go to the start of `events`,
+// completed measurements to `measurements`; returns how many measurements.
+// `applied_gain`, when not null, receives the gain of the first
+// `gain_capacity` output samples. Nothing for a null `parameters`.
+//
+// # Safety
+//
+// `leveler` is null or a live leveler that no other call uses now. `input`
+// and `output` are null or hold as many pointers as channels were prepared,
+// each to `sample_count` samples; an input channel is the same buffer as its
+// output channel or does not overlap it. `parameters` is null or points to
+// parameters. `events`, `measurements` and `applied_gain` are null or hold
+// their capacity in initialised items and do not overlap the audio.
+size_t beat_leveler_streaming_leveler_process(struct BeatLevelerStreamingLeveler *leveler,
+                                              const float *const *input,
+                                              float *const *output,
+                                              size_t sample_count,
+                                              const struct BeatLevelerParameters *parameters,
+                                              struct BeatOnsetEvent *events,
+                                              size_t event_capacity,
+                                              struct BeatLevelerHitMeasurement *measurements,
+                                              size_t measurement_capacity,
+                                              float *applied_gain,
+                                              size_t gain_capacity);
+
+// The lookahead in samples: 56 ms rounded up; 0 before prepare.
+//
+// # Safety
+//
+// `leveler` is null or a live leveler that no other call uses now.
+size_t beat_leveler_streaming_leveler_latency_samples(struct BeatLevelerStreamingLeveler *leveler);
+
+// The gain in dB of the most recent scheduled hit.
+//
+// # Safety
+//
+// `leveler` is null or a live leveler that no other call uses now.
+float beat_leveler_streaming_leveler_last_gain_db(struct BeatLevelerStreamingLeveler *leveler);
+
+// Hits measured too late for their attack, since the last reset.
+//
+// # Safety
+//
+// `leveler` is null or a live leveler that no other call uses now.
+uint64_t beat_leveler_streaming_leveler_late_events(struct BeatLevelerStreamingLeveler *leveler);
+
+// Gain schedules replaced before they ended, since the last reset.
+//
+// # Safety
+//
+// `leveler` is null or a live leveler that no other call uses now.
+uint64_t beat_leveler_streaming_leveler_dropped_schedules(struct BeatLevelerStreamingLeveler *leveler);
+
+// The gain decisions of the last process call: writes their number to
+// `count` and returns the first, valid until the next call on the leveler.
+// Null and 0 for a null leveler.
+//
+// # Safety
+//
+// `leveler` is null or a live leveler that no other call uses now; `count`
+// is null or points to a `size_t`.
+const struct BeatLevelerGainDecision *beat_leveler_streaming_leveler_decisions(struct BeatLevelerStreamingLeveler *leveler,
+                                                                               size_t *count);
 
 #ifdef __cplusplus
 }  // extern "C"
