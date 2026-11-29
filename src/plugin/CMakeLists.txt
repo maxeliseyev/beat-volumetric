@@ -22,6 +22,10 @@ target_sources(BeatVolumetric PRIVATE PluginProcessor.cpp PluginEditor.cpp Scope
 target_link_libraries(BeatVolumetric
     PRIVATE beat_leveler_dsp juce::juce_audio_utils juce::juce_gui_basics
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+if(BEAT_LEVELER_RUST)
+    # Telemetry from rust/beat-leveler-core, statically linked (decision 0002).
+    target_link_libraries(BeatVolumetric PRIVATE beat_leveler_ffi)
+endif()
 target_compile_definitions(BeatVolumetric PUBLIC
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_REPORT_APP_USAGE=0)
 

@@ -1,17 +1,23 @@
-#include "HitScope.h"
+#include "TelemetryImplementations.h"
 
 #include <catch2/catch_approx.hpp>
+#include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <thread>
 #include <vector>
 
 namespace
 {
 
-void feed(HitScope& scope,
+template <typename Scope>
+void feed(Scope& scope,
           const std::vector<float>& dry,
           const std::vector<float>& wet,
           std::int64_t start,
@@ -44,7 +50,7 @@ int columnAt(double phase)
 
 } // namespace
 
-TEST_CASE("The scope keeps two seconds of input and output in place", "[scope]")
+TEMPLATE_TEST_CASE("The scope keeps two seconds of input and output in place", "[scope]", BEAT_LEVELER_HIT_SCOPES)
 {
     constexpr double rate = 48000.0;
     constexpr std::int64_t at = 24000;
@@ -53,7 +59,7 @@ TEST_CASE("The scope keeps two seconds of input and output in place", "[scope]")
     dry[static_cast<std::size_t>(at)] = 0.5f;
     wet[static_cast<std::size_t>(at)] = -0.25f;
 
-    HitScope scope;
+    TestType scope;
     scope.prepare(rate, 0);
     feed(scope, dry, wet, 0, {}, 256);
 
@@ -71,7 +77,7 @@ TEST_CASE("The scope keeps two seconds of input and output in place", "[scope]")
     CHECK(frame.input[0][static_cast<std::size_t>(column)].maximum == Catch::Approx(0.1f));
 }
 
-TEST_CASE("A playing host locks the same picture to two bars", "[scope]")
+TEMPLATE_TEST_CASE("A playing host locks the same picture to two bars", "[scope]", BEAT_LEVELER_HIT_SCOPES)
 {
     constexpr double rate = 48000.0;
     HitScope::Clock clock;
@@ -87,7 +93,7 @@ TEST_CASE("A playing host locks the same picture to two bars", "[scope]")
     dry[static_cast<std::size_t>(at)] = 0.8f;
     wet[static_cast<std::size_t>(at)] = 0.4f;
 
-    HitScope scope;
+    TestType scope;
     scope.prepare(rate, 0);
     feed(scope, dry, wet, 0, clock, 128);
 
@@ -112,7 +118,7 @@ TEST_CASE("A playing host locks the same picture to two bars", "[scope]")
     CHECK(frame.input[0][static_cast<std::size_t>(column)].maximum == Catch::Approx(0.0f).margin(0.001f));
 }
 
-TEST_CASE("Stereo lanes keep left and right apart, mono lanes hold their mix", "[scope]")
+TEMPLATE_TEST_CASE("Stereo lanes keep left and right apart, mono lanes hold their mix", "[scope]", BEAT_LEVELER_HIT_SCOPES)
 {
     constexpr double rate = 48000.0;
     constexpr std::int64_t at = 24000;
@@ -124,7 +130,7 @@ TEST_CASE("Stereo lanes keep left and right apart, mono lanes hold their mix", "
 
     auto run = [&](HitScope::Lanes lanes)
     {
-        HitScope scope;
+        TestType scope;
         scope.prepare(rate, 0);
         for (std::size_t offset = 0; offset < left.size(); offset += 256)
         {
@@ -158,9 +164,9 @@ TEST_CASE("Stereo lanes keep left and right apart, mono lanes hold their mix", "
     CHECK(rightOnly.output[0][column].minimum == Catch::Approx(-0.2f));
 }
 
-TEST_CASE("A mono track never splits the lanes", "[scope]")
+TEMPLATE_TEST_CASE("A mono track never splits the lanes", "[scope]", BEAT_LEVELER_HIT_SCOPES)
 {
-    HitScope scope;
+    TestType scope;
     scope.prepare(48000.0, 0);
     std::vector<float> signal(512, 0.3f);
     scope.noteDry(signal.data(), nullptr, signal.size(), 0);
@@ -170,9 +176,9 @@ TEST_CASE("A mono track never splits the lanes", "[scope]")
     CHECK_FALSE(frame.stereo);
 }
 
-TEST_CASE("Reset hands the editor an empty picture instead of the old one", "[scope]")
+TEMPLATE_TEST_CASE("Reset hands the editor an empty picture instead of the old one", "[scope]", BEAT_LEVELER_HIT_SCOPES)
 {
-    HitScope scope;
+    TestType scope;
     scope.prepare(48000.0, 0);
     std::vector<float> signal(512, 0.3f);
     scope.noteDry(signal.data(), nullptr, signal.size(), 0);
@@ -185,4 +191,53 @@ TEST_CASE("Reset hands the editor an empty picture instead of the old one", "[sc
     REQUIRE(scope.copyFrame(frame));
     CHECK_FALSE(frame.hasSignal);
     CHECK_FALSE(frame.input[0][0].touched);
+}
+
+// The audio thread paints and publishes on every block while the editor copies
+// at its own pace. At 256 Hz the two-second picture is 512 samples, one per
+// column, so each block of one value repaints every column with it: a copy that
+// holds two values is torn, a smaller value than last time went back.
+TEMPLATE_TEST_CASE("A frame copied while the audio thread paints is never torn", "[scope]",
+                   BEAT_LEVELER_HIT_SCOPES)
+{
+    constexpr auto block = HitScope::columns;
+    auto scope = std::make_unique<TestType>();
+    scope->prepare(256.0, 0);
+    std::atomic<bool> stop { false };
+    int torn = 0;
+    int backwards = 0;
+
+    std::thread reader([&] {
+        auto frame = std::make_unique<HitScope::Frame>();
+        float last = 0.0f;
+        for (int copies = 0; copies < 20000;)
+        {
+            if (!scope->copyFrame(*frame) || !frame->hasSignal)
+                continue;
+            ++copies;
+            const auto value = frame->output[0][0].maximum;
+            const auto whole = [value](const HitScope::Column& column)
+            { return column.touched && column.minimum == value && column.maximum == value; };
+            if (!std::all_of(frame->input[0].begin(), frame->input[0].end(), whole)
+                || !std::all_of(frame->output[0].begin(), frame->output[0].end(), whole))
+                ++torn;
+            if (value < last)
+                ++backwards;
+            last = value;
+        }
+        stop.store(true);
+    });
+
+    std::vector<float> signal(block);
+    for (std::int64_t generation = 1; !stop.load(); ++generation)
+    {
+        std::fill(signal.begin(), signal.end(), static_cast<float>(generation));
+        const auto start = (generation - 1) * static_cast<std::int64_t>(block);
+        scope->noteDry(signal.data(), nullptr, block, start);
+        scope->noteWet(signal.data(), nullptr, block, start, {});
+    }
+    reader.join();
+
+    CHECK(torn == 0);
+    CHECK(backwards == 0);
 }

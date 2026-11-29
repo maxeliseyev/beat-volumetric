@@ -4,19 +4,22 @@
 
 ## Branch
 
-`chore/rust-build` от `main` (0.15.1, решение 0002 влито в PR #19): шаг 1 переноса
-на Rust — сборка. Поведение плагина не меняется, с `BEAT_LEVELER_RUST=OFF` сборка
-та же, что в `main`.
+`feat/rust-telemetry` от `main` (шаг 1 влит в PR #20): шаг 2 переноса на Rust —
+телеметрия редактора. С `BEAT_LEVELER_RUST=OFF` (по умолчанию) сборка та же, что в `main`.
 Не влита старая ветка `feat/real-kit-manifest` (сентябрь, конфликтует с `main`).
 
 ## Now
 
-- Шаг 1 переноса на Rust: workspace `rust/` с крейтом `beat-leveler-ffi` (staticlib, C ABI,
-  пока одна функция `beat_leveler_ffi_abi_version`), toolchain 1.100.0 в
-  `rust/rust-toolchain.toml`, `panic = "abort"`, запрет `unwrap`/`expect`/`panic!`.
-  `cmake/Rust.cmake` вызывает cargo на каждую архитектуру и склеивает `lipo`
-  (Corrosion v0.6.1 не умеет universal). Опция `BEAT_LEVELER_RUST` (по умолчанию `OFF`),
-  `make test RUST=ON|OFF`, `make rust-header`. В плагин Rust пока не линкуется — с шага 2.
+- Шаг 2 переноса на Rust: крейт `beat-leveler-core` (`no_std` без `alloc`) — порты
+  `SnapshotBuffer`, `LevelTap`, `HitTelemetry` и писателя `HitScope` с тем же
+  поведением. C ABI в `beat-leveler-ffi`: opaque handles, `*_new`/`*_free` — единственные
+  выделения, ABI версии 2. Осциллограф (около 1 МБ) строится на месте через
+  `Zeroable`/`zeroed_in`, не на стеке. `src/plugin/RustTelemetry.h` прячет C ABI за
+  интерфейсом C++-классов, `PluginProcessor` выбирает реализацию по `BEAT_LEVELER_RUST`;
+  редактор не менялся. Плагин с `ON` линкует Rust статически. README и AGENTS.md:
+  Rust через rustup нужен каждому разработчику, PR проверяются с `ON` и `OFF`.
+- Шаг 1: workspace `rust/`, toolchain 1.100.0, `cmake/Rust.cmake` (cargo на каждую
+  архитектуру и `lipo`), опция `BEAT_LEVELER_RUST`, `make test RUST=ON|OFF`, `make rust-header`.
 - Принято [решение 0002](decisions/0002-rust-core.md): ядро `src/dsp/` и писательская
   сторона телеметрии переходят на Rust за C ABI, JUCE-адаптер, редактор и `tools/`
   остаются на C++. Перенос идёт в `main` за опцией `BEAT_LEVELER_RUST` (по умолчанию
@@ -65,10 +68,14 @@
 
 ## Next
 
-Перенос на Rust, шаг 2 (`feat/rust-telemetry`): крейт `beat-leveler-core` (`no_std` без
-`alloc`) с `SnapshotBuffer`, `LevelTap`, `HitTelemetry` и `HitScope`; плагин линкует Rust
-за опцией; `make app` с Rust. До шага 4 разобрать в C++ повторное срабатывание
+Перенос на Rust, шаг 3 (`feat/rust-dsp-leaves`): `beat-event`, `GainStage`,
+`AnalysisFilter`, `DelayLine`, `LengthMacro` и тест-оракул C++ ↔ Rust; с ним
+`beat_leveler_dsp` собирается с `-ffp-contract=off`, численные отчёты `make bench` до и
+после сравниваются с допуском. До шага 4 разобрать в C++ повторное срабатывание
 детектора на хвосте (ниже), чтобы не смешивать исправление с переносом.
+
+Открыть плагин с `RUST=ON` в DAW: метры, отметки ударов и осциллограф ведут себя как
+в 0.15.1, в том числе после остановки транспорта и смены частоты.
 
 Посмотреть 0.15.1 в Standalone или DAW: осциллограф рисует то же, что 0.15.0, без
 редких «склеенных» кадров; после остановки или смены частоты хоста картинка очищается.
@@ -88,6 +95,19 @@
 
 ## Проверено
 
+- Шаг 2 Rust: `make test RUST=ON` (release) и `make CONFIG=debug test RUST=ON` — 6/6,
+  `make test RUST=OFF` — 2/2. С `ON` тесты `[meter]`, `[telemetry]`, `[scope]` идут по
+  C++ и по Rust через C ABI (20 случаев, 146 проверок). Новый стресс-тест осциллографа
+  через `copyFrame` (256 Гц, кадр — 512 отсчётов одного значения) и cargo-стресс-тест
+  `SnapshotBuffer` на 30 КБ: при чтении общего слота вместо своего оба падают
+  (C++ через FFI — 3 из 3, cargo — 1300 рваных копий), с исправным буфером C++ — 20
+  из 20 без падений. `tests/no_alloc.rs`: ноль обращений к аллокатору за 400 блоков
+  всех функций аудиопотока и редактора, при этом `*_new`/`*_free` счётчик видит.
+  `make app RUST=ON`: AU, VST3 и Standalone подписаны Developer ID с Hardened Runtime,
+  `codesign --verify --deep --strict` проходит, `otool -L` — только системные
+  библиотеки, Rust-символы внутри бандлов. Gatekeeper отклоняет без notarization, как и
+  ожидается; DMG удалён, чтобы не путать с 0.15.1. Standalone с Rust запускается и
+  работает 6 с без падений. В DAW и со звуком не проверялось.
 - Шаг 1 Rust: `make test RUST=ON` (release) и `make CONFIG=debug test RUST=ON` — 6/6:
   C++-тесты с `[rust]` через C ABI, `cargo test`, `clippy -D warnings`, `rustfmt --check`,
   сверка заголовка. `make test RUST=OFF` — 2/2, как в `main`. Universal

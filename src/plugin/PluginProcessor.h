@@ -6,6 +6,9 @@
 #include "HitScope.h"
 #include "HitTelemetry.h"
 #include "LevelTap.h"
+#if BEAT_LEVELER_RUST
+#include "RustTelemetry.h"
+#endif
 
 #include <array>
 #include <atomic>
@@ -69,6 +72,17 @@ public:
     LevelTap::Reading takeOutputLevels() noexcept { return outputLevels.take(); }
 
 private:
+    // The telemetry the editor reads: Rust with BEAT_LEVELER_RUST, C++ otherwise.
+#if BEAT_LEVELER_RUST
+    using Levels = beat::leveler::rust::LevelTap;
+    using Hits = beat::leveler::rust::HitTelemetry;
+    using Scope = beat::leveler::rust::HitScope;
+#else
+    using Levels = LevelTap;
+    using Hits = HitTelemetry;
+    using Scope = HitScope;
+#endif
+
     static BusesProperties buses();
     static juce::AudioProcessorValueTreeState::ParameterLayout parameterLayout();
 
@@ -83,12 +97,12 @@ private:
     std::atomic<float> gain { 0.0f };
     std::atomic<float> confidence { 0.0f };
     std::atomic<std::int64_t> onsetSample { -1 };
-    HitTelemetry hitTelemetry;
-    HitScope hitScope;
+    Hits hitTelemetry;
+    Scope hitScope;
     std::vector<float> appliedGain;
     bool gainShown = false;
-    LevelTap inputLevels;
-    LevelTap outputLevels;
+    Levels inputLevels;
+    Levels outputLevels;
     std::int64_t inputCounter = 0;
     std::atomic<float>* strengthParameter = nullptr;
     std::atomic<float>* targetModeParameter = nullptr;

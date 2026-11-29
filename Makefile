@@ -23,10 +23,10 @@ test: build
 bench: build
 	cmake "-DRUNNER=$(CURDIR)/build/$(CONFIG)/tools/beat_leveler_runner" "-DOUTPUT_DIR=$(CURDIR)/build/$(CONFIG)/bench" -P scripts/bench.cmake
 
-app:
+app: configure
 	CONFIG=$(CONFIG) scripts/package-macos.sh
 
-release-dmg:
+release-dmg: configure
 	CONFIG=$(CONFIG) scripts/package-macos.sh --notarize
 
 rust-header:
