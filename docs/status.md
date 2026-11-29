@@ -4,12 +4,19 @@
 
 ## Branch
 
-`docs/rust-adoption` от `main` (0.15.1, PR #18 влит): решение о переносе ядра
-и телеметрии аудиопотока на Rust, только документация. Код не менялся.
+`chore/rust-build` от `main` (0.15.1, решение 0002 влито в PR #19): шаг 1 переноса
+на Rust — сборка. Поведение плагина не меняется, с `BEAT_LEVELER_RUST=OFF` сборка
+та же, что в `main`.
 Не влита старая ветка `feat/real-kit-manifest` (сентябрь, конфликтует с `main`).
 
 ## Now
 
+- Шаг 1 переноса на Rust: workspace `rust/` с крейтом `beat-leveler-ffi` (staticlib, C ABI,
+  пока одна функция `beat_leveler_ffi_abi_version`), toolchain 1.100.0 в
+  `rust/rust-toolchain.toml`, `panic = "abort"`, запрет `unwrap`/`expect`/`panic!`.
+  `cmake/Rust.cmake` вызывает cargo на каждую архитектуру и склеивает `lipo`
+  (Corrosion v0.6.1 не умеет universal). Опция `BEAT_LEVELER_RUST` (по умолчанию `OFF`),
+  `make test RUST=ON|OFF`, `make rust-header`. В плагин Rust пока не линкуется — с шага 2.
 - Принято [решение 0002](decisions/0002-rust-core.md): ядро `src/dsp/` и писательская
   сторона телеметрии переходят на Rust за C ABI, JUCE-адаптер, редактор и `tools/`
   остаются на C++. Перенос идёт в `main` за опцией `BEAT_LEVELER_RUST` (по умолчанию
@@ -58,9 +65,9 @@
 
 ## Next
 
-Перенос на Rust, шаг 1 (`chore/rust-build`): workspace `rust/`, `rust-toolchain.toml`,
-Corrosion по commit, опция `BEAT_LEVELER_RUST`, `cbindgen`, universal binary;
-`make test` с `ON` и `OFF`. До шага 4 разобрать в C++ повторное срабатывание
+Перенос на Rust, шаг 2 (`feat/rust-telemetry`): крейт `beat-leveler-core` (`no_std` без
+`alloc`) с `SnapshotBuffer`, `LevelTap`, `HitTelemetry` и `HitScope`; плагин линкует Rust
+за опцией; `make app` с Rust. До шага 4 разобрать в C++ повторное срабатывание
 детектора на хвосте (ниже), чтобы не смешивать исправление с переносом.
 
 Посмотреть 0.15.1 в Standalone или DAW: осциллограф рисует то же, что 0.15.0, без
@@ -80,6 +87,15 @@ Corrosion по commit, опция `BEAT_LEVELER_RUST`, `cbindgen`, universal bin
 сохраняются и автоматизируются, ввод значения по клику на число работает.
 
 ## Проверено
+
+- Шаг 1 Rust: `make test RUST=ON` (release) и `make CONFIG=debug test RUST=ON` — 6/6:
+  C++-тесты с `[rust]` через C ABI, `cargo test`, `clippy -D warnings`, `rustfmt --check`,
+  сверка заголовка. `make test RUST=OFF` — 2/2, как в `main`. Universal
+  (`build/universal`, плагин и стенд выключены): `lipo -info` — x86_64 и arm64 у
+  `libbeat_leveler_ffi.a` и у тестов, 5/5; x86_64-срез под Rosetta проходит `[rust]`
+  и `[snapshot]`. Без cbindgen тест заголовка — Skipped, с устаревшим заголовком — падает.
+  Повторная сборка без изменений ничего не перелинковывает. Плагин с Rust не собирался и
+  не подписывался — это шаг 2.
 
 - 0.15.1: новый `tests/test_snapshot_buffer.cpp` — читатель копирует кадр размером
   `HitScope::Frame` (30 КБ), пока писатель публикует без пауз; копия всегда целая и не

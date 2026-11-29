@@ -7,6 +7,12 @@ target_link_libraries(beat_leveler_tests PRIVATE beat_leveler_harness
     Catch2::Catch2WithMain beat_leveler_warnings)
 add_test(NAME beat_leveler_tests COMMAND beat_leveler_tests)
 
+if(BEAT_LEVELER_RUST)
+    target_sources(beat_leveler_tests PRIVATE test_rust_ffi.cpp)
+    target_link_libraries(beat_leveler_tests PRIVATE beat_leveler_ffi)
+    beat_leveler_add_rust_tests()
+endif()
+
 if(BEAT_LEVELER_BUILD_TOOLS)
     add_test(NAME beat_leveler_cli
         COMMAND "${CMAKE_COMMAND}"

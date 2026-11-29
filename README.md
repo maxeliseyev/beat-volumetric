@@ -80,6 +80,30 @@ Makefile — обёртка над `cmake --preset debug|release`, `cmake --buil
 добавляет notarization и stapling для передачи на другой Mac. Для этого нужен
 `Developer ID Application`, Team ID и сохранённый профиль `notarytool`.
 
+### Rust
+
+Ядро переносится на Rust ([решение 0002](docs/decisions/0002-rust-core.md)).
+Пока перенос идёт, Rust подключается опцией `BEAT_LEVELER_RUST`, по умолчанию `OFF`;
+без неё cargo не нужен. Toolchain задан в `rust/rust-toolchain.toml` (1.100.0 и оба
+macOS-таргета), rustup поставит его при первой сборке.
+
+```bash
+make test RUST=ON    # cargo build, C++-тесты через C ABI, cargo test, clippy, rustfmt, заголовок
+make test RUST=OFF   # вернуть C++-ядро; без RUST= остаётся то, что настроено в build/
+make rust-header     # перегенерировать rust/beat-leveler-ffi/include/beat_leveler_ffi.h
+```
+
+Заголовок C ABI генерирует cbindgen 0.29.4. `make rust-header` один раз ставит его
+в `build/tools`, а тест `beat_leveler_rust_header` сверяет заголовок в git с Rust-кодом.
+Если cbindgen не установлен, тест помечается Skipped. Universal binary:
+
+```bash
+cmake -S . -B build/universal -G Ninja -DCMAKE_BUILD_TYPE=Release -DBEAT_LEVELER_RUST=ON \
+  "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+```
+
+### Только ядро
+
 Только ядро, без JUCE, Catch2 и сетевых загрузок:
 
 ```bash
