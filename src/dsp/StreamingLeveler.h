@@ -99,6 +99,9 @@ private:
 
     void schedule(const HitMeasurement& measurement, const LevelerParameters& parameters) noexcept;
     float automaticTarget() noexcept;
+    // The gain of `item` at `sourceSample` when, without it, the gain would be
+    // `beneath`: the attack ramps from there and the release returns to it.
+    static float envelope(const ScheduledGain& item, std::int64_t sourceSample, float beneath) noexcept;
     float gainAt(std::int64_t sourceSample) noexcept;
     std::size_t findScheduleSlot() noexcept;
 

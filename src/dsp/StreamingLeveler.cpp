@@ -141,6 +141,27 @@ void StreamingLeveler::schedule(const HitMeasurement& measurement,
     }
 }
 
+float StreamingLeveler::envelope(const ScheduledGain& item, std::int64_t sourceSample, float beneath) noexcept
+{
+    if (sourceSample < item.onset)
+    {
+        const auto duration = std::max<std::int64_t>(1, item.onset - item.start);
+        const auto position = static_cast<float>(sourceSample - item.start)
+                              / static_cast<float>(duration);
+        return beneath + (item.gain - beneath) * std::clamp(position, 0.0f, 1.0f);
+    }
+    if (sourceSample <= item.holdEnd)
+        return item.gain;
+
+    const auto duration = std::max<std::int64_t>(1, item.end - item.holdEnd);
+    const auto position = static_cast<float>(sourceSample - item.holdEnd)
+                          / static_cast<float>(duration);
+    auto shaped = std::clamp(position, 0.0f, 1.0f);
+    if (item.curve == ReleaseCurve::curved)
+        shaped = 0.5f - 0.5f * std::cos(3.14159265f * shaped);
+    return item.gain + (beneath - item.gain) * shaped;
+}
+
 float StreamingLeveler::gainAt(std::int64_t sourceSample) noexcept
 {
     auto selected = scheduled.size();
@@ -165,24 +186,23 @@ float StreamingLeveler::gainAt(std::int64_t sourceSample) noexcept
     if (selected == scheduled.size())
         return 1.0f;
 
-    const auto& item = scheduled[selected];
-    if (sourceSample < item.onset)
+    // A hit that arrives while an earlier one still holds its gain takes over
+    // from that gain, not from unity, so the hand-over is continuous. The
+    // refractory interval keeps hits further apart than an attack ramp, so the
+    // earlier hit is itself past its attack and one level beneath is enough.
+    auto beneath = scheduled.size();
+    auto beneathOnset = std::numeric_limits<std::int64_t>::min();
+    for (std::size_t index = 0; index < scheduled.size(); ++index)
     {
-        const auto duration = std::max<std::int64_t>(1, item.onset - item.start);
-        const auto position = static_cast<float>(sourceSample - item.start)
-                              / static_cast<float>(duration);
-        return 1.0f + (item.gain - 1.0f) * std::clamp(position, 0.0f, 1.0f);
+        const auto& item = scheduled[index];
+        if (index != selected && item.active && sourceSample >= item.start && item.onset >= beneathOnset)
+        {
+            beneath = index;
+            beneathOnset = item.onset;
+        }
     }
-    if (sourceSample <= item.holdEnd)
-        return item.gain;
-
-    const auto duration = std::max<std::int64_t>(1, item.end - item.holdEnd);
-    const auto position = static_cast<float>(sourceSample - item.holdEnd)
-                          / static_cast<float>(duration);
-    auto shaped = std::clamp(position, 0.0f, 1.0f);
-    if (item.curve == ReleaseCurve::curved)
-        shaped = 0.5f - 0.5f * std::cos(3.14159265f * shaped);
-    return item.gain + (1.0f - item.gain) * shaped;
+    const auto under = beneath == scheduled.size() ? 1.0f : envelope(scheduled[beneath], sourceSample, 1.0f);
+    return envelope(scheduled[selected], sourceSample, under);
 }
 
 std::size_t StreamingLeveler::process(const float* const* input,
