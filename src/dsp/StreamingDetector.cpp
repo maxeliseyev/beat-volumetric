@@ -31,8 +31,9 @@ void StreamingDetector::prepare(const StreamingDetectorConfig& config)
 {
     if (config.sampleRate < 8000.0 || config.sampleRate > 192000.0 || config.windowMs <= 0.0
         || config.hopMs <= 0.0 || config.lowBandHz <= 0.0 || config.highBandHz <= config.lowBandHz
-        || config.thresholdMultiplier < 0.0 || config.minimumFlux < 0.0 || config.refractoryMs < 0.0
-        || config.thresholdHistoryFrames == 0 || config.maxEventsPerBlock == 0)
+        || config.thresholdMultiplier < 0.0 || config.thresholdMeanWeight < 0.0 || config.minimumFlux < 0.0
+        || config.refractoryMs < 0.0 || config.referenceMs < 0.0 || config.thresholdHistoryFrames == 0
+        || config.maxEventsPerBlock == 0)
         throw std::invalid_argument("Invalid streaming detector configuration");
 
     settings = config;
@@ -56,7 +57,10 @@ void StreamingDetector::prepare(const StreamingDetectorConfig& config)
     }
     real.assign(fftSize, 0.0f);
     imaginary.assign(fftSize, 0.0f);
-    previousMagnitude.assign(fftSize / 2 + 1, 0.0f);
+    referenceFrames = std::max<std::size_t>(
+        1, static_cast<std::size_t>(std::lround(config.referenceMs * config.sampleRate / 1000.0
+                                                / static_cast<double>(hop))));
+    bandHistory.assign(referenceFrames * (lastBin - firstBin + 1), 0.0f);
     fluxHistory.assign(config.thresholdHistoryFrames, 0.0f);
     medianScratch.assign(config.thresholdHistoryFrames, 0.0f);
     reset();
@@ -65,13 +69,14 @@ void StreamingDetector::prepare(const StreamingDetectorConfig& config)
 void StreamingDetector::reset(std::uint64_t newEpoch) noexcept
 {
     std::fill(inputRing.begin(), inputRing.end(), 0.0f);
-    std::fill(previousMagnitude.begin(), previousMagnitude.end(), 0.0f);
+    std::fill(bandHistory.begin(), bandHistory.end(), 0.0f);
     std::fill(fluxHistory.begin(), fluxHistory.end(), 0.0f);
     write = 0;
     filled = 0;
     samplesSinceFrame = 0;
     historyCount = 0;
     historyWrite = 0;
+    referenceWrite = 0;
     nextSample = 0;
     lastOnset = -1;
     epoch = newEpoch;
@@ -153,11 +158,17 @@ float StreamingDetector::adaptiveThreshold() noexcept
 {
     if (historyCount == 0)
         return static_cast<float>(settings.minimumFlux);
+    float sum = 0.0f;
+    for (std::size_t index = 0; index < historyCount; ++index)
+        sum += fluxHistory[index];
+    const auto mean = sum / static_cast<float>(historyCount);
     std::copy_n(fluxHistory.begin(), historyCount, medianScratch.begin());
     auto middle = medianScratch.begin() + static_cast<std::ptrdiff_t>(historyCount / 2);
     std::nth_element(medianScratch.begin(), middle, medianScratch.begin() + static_cast<std::ptrdiff_t>(historyCount));
     const auto median = *middle;
-    return std::max(static_cast<float>(settings.minimumFlux), median * static_cast<float>(settings.thresholdMultiplier));
+    return std::max(static_cast<float>(settings.minimumFlux),
+                    median * static_cast<float>(settings.thresholdMultiplier)
+                        + mean * static_cast<float>(settings.thresholdMeanWeight));
 }
 
 void StreamingDetector::analyzeFrame(std::span<OnsetEvent> events, std::size_t& eventCount) noexcept
@@ -170,16 +181,22 @@ void StreamingDetector::analyzeFrame(std::span<OnsetEvent> events, std::size_t& 
 
     float flux = 0.0f;
     float lowFlux = 0.0f;
+    const auto bands = lastBin - firstBin + 1;
+    auto* oldest = bandHistory.data() + referenceWrite * bands;
     for (std::size_t bin = firstBin; bin <= lastBin; ++bin)
     {
+        const auto band = bin - firstBin;
         const auto magnitude = std::sqrt(real[bin] * real[bin] + imaginary[bin] * imaginary[bin]);
-        const auto increase = std::max(0.0f, std::log1p(1000.0f * magnitude)
-                                                 - std::log1p(1000.0f * previousMagnitude[bin]));
+        auto reference = 0.0f;
+        for (std::size_t frame = 0; frame < referenceFrames; ++frame)
+            reference = std::max(reference, bandHistory[frame * bands + band]);
+        const auto increase = std::max(0.0f, std::log1p(1000.0f * magnitude) - std::log1p(1000.0f * reference));
         flux += increase;
         if (bin <= lowLastBin)
             lowFlux += increase;
-        previousMagnitude[bin] = magnitude;
+        oldest[band] = magnitude;
     }
+    referenceWrite = (referenceWrite + 1) % referenceFrames;
 
     const auto threshold = adaptiveThreshold();
     std::size_t peakIndex = 0;

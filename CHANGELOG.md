@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.2
+
+- The detector no longer fires again on the tail of a ringing kick or tom. It compared each frame only with the one before, and the tail of a low tone repeats every few frames, so after every refractory interval (100 ms) a repeat looked like a new hit. Those false hits also hid real ones that came soon after: on a 50 Hz kick with a long decay, seven of eight hits were missed and replaced by false ones. Each frequency is now compared with its loudest value over the last 50 ms, and the threshold also follows the average activity, not only the median, which a tail could pull to zero.
+- Expect fewer counted hits and no second small gain step after each kick or tom. Quiet hits close to loud ones are still found (a ghost note 24 dB down, 125 ms after a kick; a snare fading to -33 dB).
+
 ## 0.15.1
 
 - The scope no longer shows a picture stitched from two moments. The audio thread used to hand frames to the editor through two slots and could overwrite the slot the editor was still copying; frames now go through a triple buffer, so every copy is one whole frame. The sound was never affected.
