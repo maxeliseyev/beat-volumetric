@@ -1,10 +1,11 @@
 #include "Harness.h"
-#include "dsp/DelayLine.h"
+#include "Implementations.h"
 #include "dsp/Event.h"
 #include "dsp/Latency.h"
 #include "dsp/StreamingLeveler.h"
 
 #include <catch2/catch_approx.hpp>
+#include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -28,11 +29,12 @@ std::vector<float> delayed(const std::vector<float>& input, std::size_t amount)
     return expected;
 }
 
+template <typename Line>
 std::vector<float> render(const std::vector<float>& input,
                           std::size_t delay,
                           const std::vector<std::size_t>& blocks)
 {
-    DelayLine line;
+    Line line;
     line.prepare(1, delay + 2);
     line.setDelay(delay);
     std::vector<float> output(input.size(), 0.0f);
@@ -96,12 +98,12 @@ LevelerRender renderLeveler(const std::vector<std::vector<float>>& input,
 
 } // namespace
 
-TEST_CASE("DelayLine emits an impulse after exactly the declared latency")
+TEMPLATE_TEST_CASE("DelayLine emits an impulse after exactly the declared latency", "[delay]", BEAT_LEVELER_DELAY_LINES)
 {
     constexpr std::size_t delay = 7;
     std::vector<float> input(64, 0.0f);
     input[0] = 1.0f;
-    DelayLine line;
+    TestType line;
     line.prepare(1, delay + 1);
     line.setDelay(delay);
     std::vector<float> output(input.size());
@@ -111,17 +113,18 @@ TEST_CASE("DelayLine emits an impulse after exactly the declared latency")
     REQUIRE(output == delayed(input, delay));
 }
 
-TEST_CASE("DelayLine is independent of host block boundaries and supports stereo")
+TEMPLATE_TEST_CASE("DelayLine is independent of host block boundaries and supports stereo", "[delay]",
+                   BEAT_LEVELER_DELAY_LINES)
 {
     std::mt19937 random(17);
     std::vector<float> input(4097);
     for (auto& sample : input)
         sample = static_cast<float>(random()) / static_cast<float>(random.max());
     const auto expected = delayed(input, 13);
-    REQUIRE(render(input, 13, { 1 }) == expected);
-    REQUIRE(render(input, 13, { 127, 1, 511, 64 }) == expected);
+    REQUIRE(render<TestType>(input, 13, { 1 }) == expected);
+    REQUIRE(render<TestType>(input, 13, { 127, 1, 511, 64 }) == expected);
 
-    DelayLine line;
+    TestType line;
     line.prepare(2, 20);
     line.setDelay(13);
     std::vector<float> right(input.size());
@@ -134,9 +137,9 @@ TEST_CASE("DelayLine is independent of host block boundaries and supports stereo
     REQUIRE(outputRight == delayed(right, 13));
 }
 
-TEST_CASE("DelayLine reset clears history and rejects unprepared delays")
+TEMPLATE_TEST_CASE("DelayLine reset clears history and rejects unprepared delays", "[delay]", BEAT_LEVELER_DELAY_LINES)
 {
-    DelayLine line;
+    TestType line;
     REQUIRE_THROWS(line.setDelay(0));
     REQUIRE_THROWS(line.prepare(0, 2));
     REQUIRE_THROWS(line.prepare(3, 2));

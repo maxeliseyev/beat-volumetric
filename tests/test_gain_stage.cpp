@@ -1,6 +1,7 @@
-#include "dsp/GainStage.h"
+#include "Implementations.h"
 
 #include <catch2/catch_approx.hpp>
+#include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
@@ -14,9 +15,10 @@ namespace
 
 constexpr std::size_t changeAt = 2109;
 
+template <typename Stage>
 std::vector<float> run(const std::vector<std::size_t>& blocks, std::size_t total, float firstDb, float secondDb)
 {
-    GainStage stage;
+    Stage stage;
     stage.prepare(48000.0);
     std::vector<float> left(total, 0.5f);
     std::vector<float> right(total, -0.25f);
@@ -38,9 +40,9 @@ std::vector<float> run(const std::vector<std::size_t>& blocks, std::size_t total
 
 } // namespace
 
-TEST_CASE("Gain stage at 0 dB leaves the signal bit-exact")
+TEMPLATE_TEST_CASE("Gain stage at 0 dB leaves the signal bit-exact", "[gain]", BEAT_LEVELER_GAIN_STAGES)
 {
-    GainStage stage;
+    TestType stage;
     stage.prepare(48000.0);
     std::vector<float> data { 0.1f, -0.7f, 0.0f, 1.0f };
     const auto copy = data;
@@ -49,9 +51,9 @@ TEST_CASE("Gain stage at 0 dB leaves the signal bit-exact")
     CHECK(data == copy);
 }
 
-TEST_CASE("Gain stage reaches its target after the ramp with one gain on both channels")
+TEMPLATE_TEST_CASE("Gain stage reaches its target after the ramp with one gain on both channels", "[gain]", BEAT_LEVELER_GAIN_STAGES)
 {
-    GainStage stage;
+    TestType stage;
     stage.prepare(48000.0, 20.0f);
     const std::size_t ramp = 960;
     std::vector<float> left(2000, 1.0f);
@@ -71,18 +73,18 @@ TEST_CASE("Gain stage reaches its target after the ramp with one gain on both ch
     CHECK(left[0] > 0.99f);
 }
 
-TEST_CASE("Gain stage does not depend on host block size")
+TEMPLATE_TEST_CASE("Gain stage does not depend on host block size", "[gain]", BEAT_LEVELER_GAIN_STAGES)
 {
-    const auto whole = run({ 1 }, 4096, 6.0f, -12.0f);
-    const auto mixed = run({ 127, 1, 511, 64 }, 4096, 6.0f, -12.0f);
+    const auto whole = run<TestType>({ 1 }, 4096, 6.0f, -12.0f);
+    const auto mixed = run<TestType>({ 127, 1, 511, 64 }, 4096, 6.0f, -12.0f);
     REQUIRE(whole.size() == mixed.size());
     for (std::size_t index = 0; index < whole.size(); ++index)
         REQUIRE(whole[index] == mixed[index]);
 }
 
-TEST_CASE("Gain stage reset jumps without a ramp and stays finite")
+TEMPLATE_TEST_CASE("Gain stage reset jumps without a ramp and stays finite", "[gain]", BEAT_LEVELER_GAIN_STAGES)
 {
-    GainStage stage;
+    TestType stage;
     stage.prepare(44100.0);
     stage.reset(12.0f);
     std::vector<float> data(16, 0.25f);

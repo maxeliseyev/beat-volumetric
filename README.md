@@ -86,8 +86,8 @@ Makefile — обёртка над `cmake --preset debug|release`, `cmake --buil
 Ядро переносится на Rust ([решение 0002](docs/decisions/0002-rust-core.md), шаги — в
 [плане](docs/plan.md#перенос-ядра-на-rust)). Пока перенос идёт, Rust включается опцией
 `BEAT_LEVELER_RUST`; по умолчанию она `OFF` и станет `ON` на шаге 6. С `ON` плагин уже
-берёт из Rust телеметрию редактора: метры, отметки ударов и осциллограф. Звук
-по-прежнему считает C++.
+берёт из Rust телеметрию редактора (метры, отметки ударов, осциллограф), In/Out Gain
+и пересчёт Length в Hold и Release. Детектор, измеритель и левелер пока на C++.
 
 **Rust нужен каждому разработчику.** PR, которые меняют `rust/`, `src/plugin/`,
 `tests/` или CMake, проверяются с обоими значениями опции. Установка — один раз:
@@ -112,13 +112,18 @@ make app RUST=ON     # подписанный плагин с Rust (Rust лин�
 make rust-header     # перегенерировать rust/beat-leveler-ffi/include/beat_leveler_ffi.h
 ```
 
-С `RUST=ON` тесты телеметрии (`[meter]`, `[telemetry]`, `[scope]`) идут дважды: по
-C++-классу и по Rust-порту через C ABI. Отдельно cargo проверяет, что функции
-аудиопотока не обращаются к аллокатору (`rust/beat-leveler-ffi/tests/no_alloc.rs`),
-а стресс-тесты — что редактор не получает рваный кадр.
+С `RUST=ON` тесты перенесённых блоков (`[meter]`, `[telemetry]`, `[scope]`, `[gain]`,
+`[filter]`, `[delay]`, `[length]`) идут дважды: по C++-классу и по Rust-порту через C
+ABI. Оракул (`tests/test_rust_oracle.cpp`, тег `[oracle]`) прогоняет одинаковую
+синтетику через обе реализации при 44,1–192 кГц и разном разбиении на блоки и
+требует побитового совпадения. Поэтому `beat_leveler_dsp` собирается с
+`-ffp-contract=off`: иначе Clang сливает `a*b + c` в FMA, а Rust так не делает.
+Отдельно cargo проверяет, что функции аудиопотока не обращаются к аллокатору
+(`rust/beat-leveler-ffi/tests/no_alloc.rs`), а стресс-тесты — что редактор не получает
+рваный кадр.
 
 Заголовок C ABI генерирует cbindgen 0.29.4 из `beat-leveler-ffi` и типов
-`beat-leveler-core`. После правки публичных функций или `#[repr(C)]`-типов выполнить
+`beat-leveler-core` и `beat-event`. После правки публичных функций или `#[repr(C)]`-типов выполнить
 `make rust-header` и закоммитить заголовок. Первый запуск ставит cbindgen в
 `build/tools`; тест `beat_leveler_rust_header` сверяет заголовок в git с кодом, без
 cbindgen он помечается Skipped. Правила Rust-кода (`no_std` без `alloc`, без `unwrap`

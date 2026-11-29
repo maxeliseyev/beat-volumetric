@@ -1,9 +1,7 @@
 # Rust part of Beat Volumetric: see docs/decisions/0002-rust-core.md.
-# beat-event joins the workspace when it gets code
-# (step 3 in docs/plan.md, "Перенос ядра на Rust").
 [workspace]
 resolver = "3"
-members = ["beat-leveler-core", "beat-leveler-ffi"]
+members = ["beat-event", "beat-leveler-core", "beat-leveler-ffi"]
 
 [workspace.package]
 version = "0.0.0"
