@@ -8,7 +8,7 @@
 
 // Version of this C ABI. Bump it on any incompatible change to the functions
 // or types below; C++ compares it with the value in the header it was built with.
-#define BEAT_LEVELER_FFI_ABI_VERSION 3
+#define BEAT_LEVELER_FFI_ABI_VERSION 4
 
 // The call did what was asked.
 #define BEAT_LEVELER_STATUS_OK 0
@@ -46,6 +46,21 @@
 
 // Scope lanes: left over right.
 #define BEAT_LEVELER_SCOPE_LANES_STEREO 3
+
+// Detection source: power sum of both channels.
+#define BEAT_LEVELER_SOURCE_STEREO 0
+
+// Detection source: (L+R)/2.
+#define BEAT_LEVELER_SOURCE_MID 1
+
+// Detection source: the louder channel at each sample.
+#define BEAT_LEVELER_SOURCE_PEAK 2
+
+// Detection source: the left channel.
+#define BEAT_LEVELER_SOURCE_LEFT 3
+
+// Detection source: the right channel.
+#define BEAT_LEVELER_SOURCE_RIGHT 4
 
 // Channels the DSP blocks process; the plugin is mono or stereo.
 #define BEAT_LEVELER_DSP_CHANNELS 2
@@ -92,6 +107,9 @@ typedef struct BeatLevelerDelayLine BeatLevelerDelayLine;
 
 typedef struct BeatLevelerGainStage BeatLevelerGainStage;
 
+// 128 KB; create it in place with [`crate::zeroed_in`] and [`HitLevelMeter::initialize`].
+typedef struct BeatLevelerMeter BeatLevelerMeter;
+
 // A ring of the last [`HIT_TELEMETRY_SLOTS`] decisions. All methods take
 // `&self`: one thread may push while another copies.
 typedef struct BeatLevelerHitTelemetry BeatLevelerHitTelemetry;
@@ -99,6 +117,10 @@ typedef struct BeatLevelerHitTelemetry BeatLevelerHitTelemetry;
 // Peak and energy since the last [`LevelTap::take`]. All methods take `&self`:
 // one thread may note while another takes.
 typedef struct BeatLevelerLevelTap BeatLevelerLevelTap;
+
+// About 200 KB; create it in place with [`crate::zeroed_in`] and
+// [`StreamingDetector::initialize`].
+typedef struct BeatLevelerDetector BeatLevelerDetector;
 
 // What the editor gets from [`LevelTap::take`].
 typedef struct BeatLevelerLevelReading {
@@ -152,6 +174,22 @@ typedef struct BeatLevelerScopeFrame {
   float spanSeconds;
 } BeatLevelerScopeFrame;
 
+// The same fields and defaults as `StreamingDetectorConfig` in C++.
+typedef struct BeatLevelerDetectorConfig {
+  double sampleRate;
+  double windowMs;
+  double hopMs;
+  double lowBandHz;
+  double highBandHz;
+  double thresholdMultiplier;
+  double thresholdMeanWeight;
+  double minimumFlux;
+  double refractoryMs;
+  double referenceMs;
+  size_t thresholdHistoryFrames;
+  size_t maxEventsPerBlock;
+} BeatLevelerDetectorConfig;
+
 // One onset. `#[repr(C)]` with the layout of `beat::leveler::OnsetEvent`.
 typedef struct BeatOnsetEvent {
   // Changes on every transport break; events of different epochs are
@@ -167,6 +205,23 @@ typedef struct BeatOnsetEvent {
   float confidence;
   BeatEventProvenance provenance;
 } BeatOnsetEvent;
+
+// The same fields and defaults as `HitLevelMeterConfig` in C++.
+typedef struct BeatLevelerMeterConfig {
+  double sampleRate;
+  double windowMs;
+  size_t historySamples;
+  size_t maxPendingEvents;
+} BeatLevelerMeterConfig;
+
+// The level of one hit over the window after its onset.
+typedef struct BeatLevelerHitMeasurement {
+  struct BeatOnsetEvent event;
+  float peak;
+  float rms;
+  float weightedRms;
+  size_t windowSamples;
+} BeatLevelerHitMeasurement;
 
 #ifdef __cplusplus
 extern "C" {
@@ -325,6 +380,163 @@ void beat_leveler_scope_note_wet(struct BeatLevelerScope *scope,
 // or points to room for one frame.
 bool beat_leveler_scope_copy_frame(struct BeatLevelerScope *scope,
                                    struct BeatLevelerScopeFrame *destination);
+
+// The default detector configuration (the one the plugin uses at 48 kHz).
+struct BeatLevelerDetectorConfig beat_leveler_detector_default_config(void);
+
+// A new detector, not prepared: it finds nothing until `beat_leveler_detector_prepare`.
+struct BeatLevelerDetector *beat_leveler_detector_new(void);
+
+// Frees a detector; null does nothing.
+//
+// # Safety
+//
+// `detector` is null or from `beat_leveler_detector_new`, not freed yet, and
+// not used again.
+void beat_leveler_detector_free(struct BeatLevelerDetector *detector);
+
+// Prepares for `config` and resets to epoch 0. What C++ rejects gives
+// `BEAT_LEVELER_STATUS_INVALID_ARGUMENT`; a valid configuration beyond the
+// fixed storage (an FFT above 4096, more than 16 reference or 128 history
+// frames) gives `BEAT_LEVELER_STATUS_UNSUPPORTED`. Either way the detector
+// keeps its previous state.
+//
+// # Safety
+//
+// `detector` is null or a live detector that no other call uses now;
+// `config` is null or points to a configuration.
+int32_t beat_leveler_detector_prepare(struct BeatLevelerDetector *detector,
+                                      const struct BeatLevelerDetectorConfig *config);
+
+// Forgets everything heard; later events belong to `epoch` and start at id 1.
+//
+// # Safety
+//
+// `detector` is null or a live detector that no other call uses now.
+void beat_leveler_detector_reset(struct BeatLevelerDetector *detector, uint64_t epoch);
+
+// Hears one block of one or two channels and writes up to `capacity` events;
+// returns how many. Events beyond `capacity` are dropped and counted.
+// `source` is one of `BEAT_LEVELER_SOURCE_*` (anything else counts as stereo).
+//
+// # Safety
+//
+// `detector` is null or a live detector that no other call uses now.
+// `input` is null or holds `channel_count` pointers, each to `sample_count`
+// samples. `events` is null or holds `capacity` initialised events.
+size_t beat_leveler_detector_process(struct BeatLevelerDetector *detector,
+                                     const float *const *input,
+                                     size_t channel_count,
+                                     size_t sample_count,
+                                     struct BeatOnsetEvent *events,
+                                     size_t capacity,
+                                     uint32_t source);
+
+// The analysis window in samples; 0 before prepare and for a null detector.
+//
+// # Safety
+//
+// `detector` is null or a live detector that no other call uses now.
+size_t beat_leveler_detector_window_samples(struct BeatLevelerDetector *detector);
+
+// The hop between frames in samples; 0 before prepare and for a null detector.
+//
+// # Safety
+//
+// `detector` is null or a live detector that no other call uses now.
+size_t beat_leveler_detector_hop_samples(struct BeatLevelerDetector *detector);
+
+// Events dropped since the last reset for want of room.
+//
+// # Safety
+//
+// `detector` is null or a live detector that no other call uses now.
+uint64_t beat_leveler_detector_dropped_events(struct BeatLevelerDetector *detector);
+
+// Spectral flux of the most recent frame, 0 before the first and for a null detector.
+//
+// # Safety
+//
+// `detector` is null or a live detector that no other call uses now.
+float beat_leveler_detector_last_flux(struct BeatLevelerDetector *detector);
+
+// The default meter configuration.
+struct BeatLevelerMeterConfig beat_leveler_meter_default_config(void);
+
+// A new meter, not prepared: it measures nothing until `beat_leveler_meter_prepare`.
+struct BeatLevelerMeter *beat_leveler_meter_new(void);
+
+// Frees a meter; null does nothing.
+//
+// # Safety
+//
+// `meter` is null or from `beat_leveler_meter_new`, not freed yet, and not used again.
+void beat_leveler_meter_free(struct BeatLevelerMeter *meter);
+
+// Prepares for `config` and resets. What C++ rejects gives
+// `BEAT_LEVELER_STATUS_INVALID_ARGUMENT`; a history above 16 384 samples or
+// more than 64 pending events gives `BEAT_LEVELER_STATUS_UNSUPPORTED`.
+// Either way the meter keeps its previous state.
+//
+// # Safety
+//
+// `meter` is null or a live meter that no other call uses now; `config` is
+// null or points to a configuration.
+int32_t beat_leveler_meter_prepare(struct BeatLevelerMeter *meter,
+                                   const struct BeatLevelerMeterConfig *config);
+
+// Clears the history and the waiting events.
+//
+// # Safety
+//
+// `meter` is null or a live meter that no other call uses now.
+void beat_leveler_meter_reset(struct BeatLevelerMeter *meter);
+
+// Keeps one block, then measures every waiting and new event whose window is
+// complete; writes up to `capacity` measurements and returns how many.
+// `weighted` is null when the analysis signal is the input itself.
+//
+// # Safety
+//
+// `meter` is null or a live meter that no other call uses now. `input` and
+// `weighted` are null or hold `channel_count` pointers, each to
+// `sample_count` samples. `new_events` is null or holds `event_count` events
+// with a valid provenance. `measurements` is null or holds `capacity`
+// initialised measurements.
+size_t beat_leveler_meter_process(struct BeatLevelerMeter *meter,
+                                  const float *const *input,
+                                  const float *const *weighted,
+                                  size_t channel_count,
+                                  size_t sample_count,
+                                  const struct BeatOnsetEvent *new_events,
+                                  size_t event_count,
+                                  struct BeatLevelerHitMeasurement *measurements,
+                                  size_t capacity,
+                                  uint32_t source);
+
+// The measurement window in samples; 0 before prepare and for a null meter.
+//
+// # Safety
+//
+// `meter` is null or a live meter that no other call uses now.
+size_t beat_leveler_meter_window_samples(struct BeatLevelerMeter *meter);
+
+// Events dropped since the last reset for want of room.
+//
+// # Safety
+//
+// `meter` is null or a live meter that no other call uses now.
+uint64_t beat_leveler_meter_dropped_events(struct BeatLevelerMeter *meter);
+
+// The amplitude of one sample frame under `source` (`BEAT_LEVELER_SOURCE_*`).
+double beat_leveler_combine_channels(uint32_t source,
+                                     size_t channel_count,
+                                     double first,
+                                     double second);
+
+// The flux of one bin (contract, `beat-event`): how much
+// `log1p(1000·magnitude)` rose above `log1p(1000·reference)`, or 0.
+float beat_event_flux_increase(float magnitude, float reference);
 
 // A new gain stage at unity with a one-sample ramp until prepared.
 struct BeatLevelerGainStage *beat_leveler_gain_stage_new(void);

@@ -13,6 +13,22 @@ unsafe extern "C" {
     safe fn cos(x: f64) -> f64;
     safe fn sin(x: f64) -> f64;
     safe fn round(x: f64) -> f64;
+    safe fn floor(x: f64) -> f64;
+    safe fn ceil(x: f64) -> f64;
+    safe fn sqrtf(x: f32) -> f32;
+}
+
+pub(crate) fn floor_f64(x: f64) -> f64 {
+    floor(x)
+}
+
+pub(crate) fn ceil_f64(x: f64) -> f64 {
+    ceil(x)
+}
+
+/// `std::sqrt(float)`.
+pub(crate) fn sqrt_f32(x: f32) -> f32 {
+    sqrtf(x)
 }
 
 pub(crate) fn pow_f32(x: f32, y: f32) -> f32 {

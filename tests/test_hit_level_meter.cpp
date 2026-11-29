@@ -1,5 +1,4 @@
 #include "Implementations.h"
-#include "dsp/HitLevelMeter.h"
 
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -17,6 +16,7 @@ namespace
 constexpr double rate = 48000.0;
 constexpr std::int64_t onset = 4800;
 
+template <typename Meter>
 HitMeasurement measure(const std::vector<float>& signal, double highPassHz)
 {
     HitLevelMeterConfig config;
@@ -28,7 +28,7 @@ HitMeasurement measure(const std::vector<float>& signal, double highPassHz)
     const float* source[] { signal.data() };
     float* destination[] { analysis.data() };
     filter.process(source, destination, 1, signal.size());
-    HitLevelMeter meter;
+    Meter meter;
     meter.prepare(config);
     OnsetEvent event;
     event.id = 1;
@@ -61,31 +61,31 @@ float weightingDb(const HitMeasurement& measurement)
 
 } // namespace
 
-TEST_CASE("Weighted level keeps a kick's low fundamental")
+TEMPLATE_TEST_CASE("Weighted level keeps a kick's low fundamental", "[meter]", BEAT_LEVELER_HIT_LEVEL_METERS)
 {
     for (const auto frequency : { 45.0, 60.0, 80.0 })
     {
-        const auto measurement = measure(kick(frequency), AnalysisFilter::defaultHz);
+        const auto measurement = measure<TestType>(kick(frequency), AnalysisFilter::defaultHz);
         INFO("kick at " << frequency << " Hz");
         CHECK(weightingDb(measurement) > -1.5f);
     }
     // A high cut-off hides the kick from the level, as on a snare track.
-    CHECK(weightingDb(measure(kick(50.0), 120.0)) < -5.0f);
-    CHECK(weightingDb(measure(kick(60.0), 500.0)) < -20.0f);
+    CHECK(weightingDb(measure<TestType>(kick(50.0), 120.0)) < -5.0f);
+    CHECK(weightingDb(measure<TestType>(kick(60.0), 500.0)) < -20.0f);
 }
 
-TEST_CASE("Weighted level still removes a DC offset")
+TEMPLATE_TEST_CASE("Weighted level still removes a DC offset", "[meter]", BEAT_LEVELER_HIT_LEVEL_METERS)
 {
     std::vector<float> signal(static_cast<std::size_t>(onset + 4800), 0.5f);
-    const auto measurement = measure(signal, AnalysisFilter::defaultHz);
+    const auto measurement = measure<TestType>(signal, AnalysisFilter::defaultHz);
     CHECK(measurement.rms > 0.49f);
     CHECK(measurement.weightedRms < 0.01f);
 }
 
-TEST_CASE("Analysis filter at 0 Hz passes the signal unchanged")
+TEMPLATE_TEST_CASE("Analysis filter at 0 Hz passes the signal unchanged", "[meter]", BEAT_LEVELER_HIT_LEVEL_METERS)
 {
     const auto signal = kick(50.0);
-    const auto measurement = measure(signal, 0.0);
+    const auto measurement = measure<TestType>(signal, 0.0);
     CHECK(measurement.weightedRms == measurement.rms);
 }
 

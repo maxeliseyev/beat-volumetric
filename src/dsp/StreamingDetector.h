@@ -54,6 +54,9 @@ public:
     std::size_t windowSamples() const noexcept { return window; }
     std::size_t hopSamples() const noexcept { return hop; }
     std::uint64_t droppedEvents() const noexcept { return dropped; }
+    // Spectral flux of the most recent frame, 0 before the first; for the
+    // contract vectors (contract/onset-vectors), not for decisions.
+    float lastFlux() const noexcept { return lastFrameFlux; }
 
 private:
     void analyzeFrame(std::span<OnsetEvent> events, std::size_t& eventCount) noexcept;
@@ -79,6 +82,7 @@ private:
     std::uint64_t epoch = 0;
     std::uint64_t nextId = 1;
     std::uint64_t dropped = 0;
+    float lastFrameFlux = 0.0f;
     std::vector<float> inputRing;
     std::vector<float> hann;
     std::vector<float> real;

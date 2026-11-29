@@ -10,7 +10,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::ptr;
 
-use beat_leveler_core::{HitSample, ScopeClock, ScopeFrame, zeroed_in};
+use beat_leveler_core::{HitMeasurement, HitSample, ScopeClock, ScopeFrame, zeroed_in};
 use beat_leveler_ffi::*;
 
 struct Counting;
@@ -85,6 +85,12 @@ fn the_audio_thread_side_never_allocates() {
     let gain = beat_leveler_gain_stage_new();
     let filter = beat_leveler_analysis_filter_new();
     let line = beat_leveler_delay_line_new();
+    let detector = beat_leveler_detector_new();
+    let meter = beat_leveler_meter_new();
+    let detector_config = beat_leveler_detector_default_config();
+    let meter_config = beat_leveler_meter_default_config();
+    let mut events = [OnsetEvent::default(); 8];
+    let mut measurements = [HitMeasurement::default(); 8];
     let mut audio_left = left.clone();
     let mut audio_right = right.clone();
     let mut analysis_left = vec![0.0f32; block];
@@ -109,6 +115,15 @@ fn the_audio_thread_side_never_allocates() {
             beat_leveler_delay_line_set_delay(line, 2688),
             BEAT_LEVELER_STATUS_OK
         );
+        assert_eq!(
+            beat_leveler_detector_prepare(detector, &detector_config),
+            BEAT_LEVELER_STATUS_OK
+        );
+        assert_eq!(
+            beat_leveler_meter_prepare(meter, &meter_config),
+            BEAT_LEVELER_STATUS_OK
+        );
+        let mut measured = 0;
         for (index, lanes) in (0..400).zip(
             [
                 BEAT_LEVELER_SCOPE_LANES_STEREO,
@@ -143,6 +158,27 @@ fn the_audio_thread_side_never_allocates() {
                 block,
             );
             beat_leveler_delay_line_process(line, channels.as_ptr(), audio.as_ptr(), block);
+            let found = beat_leveler_detector_process(
+                detector,
+                channels.as_ptr(),
+                2,
+                block,
+                events.as_mut_ptr(),
+                events.len(),
+                (index % 5) as u32,
+            );
+            measured += beat_leveler_meter_process(
+                meter,
+                channels.as_ptr(),
+                channels.as_ptr(),
+                2,
+                block,
+                events.as_ptr(),
+                found,
+                measurements.as_mut_ptr(),
+                measurements.len(),
+                BEAT_LEVELER_SOURCE_STEREO,
+            );
             beat_leveler_length_hold_ms(index as f32 / 400.0);
             beat_leveler_length_release_ms(index as f32 / 400.0);
             beat_leveler_scope_note_dry(scope, left.as_ptr(), right.as_ptr(), block, start);
@@ -167,6 +203,9 @@ fn the_audio_thread_side_never_allocates() {
         beat_leveler_scope_reset(scope);
         beat_leveler_analysis_filter_reset(filter);
         beat_leveler_delay_line_reset(line);
+        assert!(measured > 0, "the meter measured nothing");
+        beat_leveler_detector_reset(detector, 1);
+        beat_leveler_meter_reset(meter);
         beat_leveler_gain_stage_reset(gain, 0.0);
     });
     assert_eq!(calls, 0, "allocator calls on the audio-thread side");
@@ -181,6 +220,8 @@ fn the_audio_thread_side_never_allocates() {
 
     // SAFETY: the handles are live and unused elsewhere.
     unsafe {
+        beat_leveler_meter_free(meter);
+        beat_leveler_detector_free(detector);
         beat_leveler_delay_line_free(line);
         beat_leveler_analysis_filter_free(filter);
         beat_leveler_gain_stage_free(gain);

@@ -254,3 +254,245 @@ TEST_CASE("Oracle: the delay line gives the same bits", "[oracle]")
         CHECK(original.numChannels() == port.numChannels());
     });
 }
+
+namespace
+{
+
+// A drum loop: kick (60 Hz with a click) on beats, snare on backbeats, hats on
+// eighths, at the given rate. Right differs from left, with an out-of-phase hat.
+std::array<std::vector<float>, 2> drums(double rate, double seconds)
+{
+    const auto length = static_cast<std::size_t>(rate * seconds);
+    std::array<std::vector<float>, 2> channels { std::vector<float>(length), std::vector<float>(length) };
+    std::mt19937 random(23);
+    std::uniform_real_distribution<float> uniform(-1.0f, 1.0f);
+    for (double at = 0.1; at < seconds - 0.05; at += 0.125)
+    {
+        const auto step = static_cast<int>(std::lround((at - 0.1) / 0.125));
+        const auto start = static_cast<std::size_t>(at * rate);
+        for (auto index = start; index < length && index < start + static_cast<std::size_t>(0.6 * rate); ++index)
+        {
+            const auto time = static_cast<double>(index - start) / rate;
+            float left = 0.0f;
+            float right = 0.0f;
+            if (step % 4 == 0)
+            {
+                const auto kick = static_cast<float>(0.8 * std::sin(2.0 * 3.141592653589793 * 60.0 * time)
+                                                     * std::exp(-time / 0.12));
+                const auto click = 0.3f * uniform(random) * static_cast<float>(std::exp(-time / 0.003));
+                left += kick + click;
+                right += 0.9f * kick + click;
+            }
+            if (step % 4 == 2)
+            {
+                const auto snare = (0.5f * uniform(random)
+                                    + 0.3f * static_cast<float>(std::sin(2.0 * 3.141592653589793 * 190.0 * time)))
+                                   * static_cast<float>(std::exp(-time / 0.05));
+                left += snare;
+                right += 0.8f * snare;
+            }
+            const auto hat = (step % 2 == 0 ? 0.2f : 0.07f) * uniform(random) * static_cast<float>(std::exp(-time / 0.012));
+            left += hat;
+            right -= hat;
+            channels[0][index] += left;
+            channels[1][index] += right;
+        }
+    }
+    return channels;
+}
+
+bool sameEvent(const cpp::OnsetEvent& first, const cpp::OnsetEvent& second)
+{
+    return first.epoch == second.epoch && first.id == second.id && first.onsetSample == second.onsetSample
+           && first.decisionReadySample == second.decisionReadySample
+           && std::bit_cast<std::uint32_t>(first.confidence) == std::bit_cast<std::uint32_t>(second.confidence)
+           && first.provenance == second.provenance;
+}
+
+constexpr std::array sources { cpp::DetectionSource::stereo, cpp::DetectionSource::mid, cpp::DetectionSource::peak,
+                               cpp::DetectionSource::left, cpp::DetectionSource::right };
+
+} // namespace
+
+TEST_CASE("Oracle: channel combination and the flux formula give the same bits", "[oracle]")
+{
+    std::mt19937 random(7);
+    std::uniform_real_distribution<double> uniform(-2.0, 2.0);
+    std::vector<double> values { 0.0, -0.0, 1.0e-310, -1.0e-310, 1.0, -1.0, 1.0e300, 0.5, -0.5 };
+    for (int draw = 0; draw < 2000; ++draw)
+        values.push_back(uniform(random));
+    std::size_t differences = 0;
+    for (const auto source : sources)
+        for (std::size_t channels = 1; channels <= 2; ++channels)
+            for (std::size_t first = 0; first < values.size(); first += 7)
+                for (std::size_t second = 0; second < values.size(); second += 11)
+                {
+                    const auto expected = cpp::combineChannels(source, channels, values[first], values[second]);
+                    const auto actual = beat_leveler_combine_channels(static_cast<std::uint32_t>(source), channels,
+                                                                      values[first], values[second]);
+                    differences += std::bit_cast<std::uint64_t>(expected) != std::bit_cast<std::uint64_t>(actual);
+                }
+    CHECK(differences == 0);
+
+    std::uniform_real_distribution<float> magnitude(0.0f, 50.0f);
+    std::vector<float> magnitudes { 0.0f, 1.0e-6f, 1.0e-3f, 1.0f, 1.0e4f };
+    for (int draw = 0; draw < 5000; ++draw)
+        magnitudes.push_back(draw % 2 == 0 ? magnitude(random) : magnitude(random) * 1.0e-4f);
+    std::size_t fluxDifferences = 0;
+    for (std::size_t now = 0; now < magnitudes.size(); now += 3)
+        for (std::size_t before = 0; before < magnitudes.size(); before += 37)
+        {
+            // The expression of StreamingDetector.cpp.
+            const auto expected = std::max(0.0f, std::log1p(1000.0f * magnitudes[now])
+                                                     - std::log1p(1000.0f * magnitudes[before]));
+            const auto actual = beat_event_flux_increase(magnitudes[now], magnitudes[before]);
+            fluxDifferences += std::bit_cast<std::uint32_t>(expected) != std::bit_cast<std::uint32_t>(actual);
+        }
+    CHECK(fluxDifferences == 0);
+}
+
+TEST_CASE("Oracle: the detector finds the same events", "[oracle]")
+{
+    for (const auto rate : rates)
+    {
+        const auto loop = drums(rate, 3.0);
+        for (std::size_t channels = 1; channels <= 2; ++channels)
+        {
+            for (const auto source : sources)
+            {
+                if (channels == 1 && source != cpp::DetectionSource::stereo)
+                    continue;
+                // Every pair of block patterns for one source; one pair for the others.
+                const auto pairs = source == cpp::DetectionSource::stereo ? patterns.size() : 1;
+                for (std::size_t first = 0; first < pairs; ++first)
+                {
+                    const auto second = (first + 1) % patterns.size();
+                    // Room for one event per block, so dense blocks drop and count events.
+                    const std::size_t capacity = first == 1 ? 1 : 8;
+                    auto run = [&](auto& detector, std::size_t pattern, std::uint64_t& dropped) {
+                        cpp::StreamingDetectorConfig config;
+                        config.sampleRate = rate;
+                        detector.prepare(config);
+                        std::vector<cpp::OnsetEvent> found;
+                        std::vector<cpp::OnsetEvent> events(capacity);
+                        std::size_t offset = 0;
+                        std::size_t step = 0;
+                        const auto halfway = loop[0].size() / 2;
+                        while (offset < loop[0].size())
+                        {
+                            auto count = std::min(patterns[pattern][step++ % patterns[pattern].size()],
+                                                  loop[0].size() - offset);
+                            // A transport break at the same sample on both sides.
+                            if (offset < halfway)
+                                count = std::min(count, halfway - offset);
+                            else if (offset == halfway)
+                                detector.reset(7);
+                            const float* input[] { loop[0].data() + offset, loop[1].data() + offset };
+                            std::fill(events.begin(), events.end(), cpp::OnsetEvent {});
+                            const auto written = detector.process(input, channels, count, events, source);
+                            found.insert(found.end(), events.begin(), events.begin() + static_cast<std::ptrdiff_t>(written));
+                            offset += count;
+                        }
+                        dropped = detector.droppedEvents();
+                        return found;
+                    };
+                    cpp::StreamingDetector original;
+                    rs::StreamingDetector port;
+                    std::uint64_t originalDropped = 0;
+                    std::uint64_t portDropped = 0;
+                    const auto expected = run(original, first, originalDropped);
+                    const auto actual = run(port, capacity == 1 ? first : second, portDropped);
+                    INFO(describe(rate, channels, first, capacity == 1 ? first : second) << ", source "
+                                                                                         << static_cast<int>(source));
+                    REQUIRE(expected.size() == actual.size());
+                    CHECK(expected.size() > 10);
+                    for (std::size_t index = 0; index < expected.size(); ++index)
+                    {
+                        INFO("event " << index << " at " << expected[index].onsetSample);
+                        CHECK(sameEvent(expected[index], actual[index]));
+                    }
+                    CHECK(originalDropped == portDropped);
+                    CHECK(original.windowSamples() == port.windowSamples());
+                    CHECK(original.hopSamples() == port.hopSamples());
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("Oracle: the level meter measures the same", "[oracle]")
+{
+    for (const auto rate : rates)
+    {
+        const auto loop = drums(rate, 3.0);
+        // The analysis signal, as the analyzer makes it.
+        auto weighted = loop;
+        {
+            cpp::AnalysisFilter filter;
+            filter.prepare(rate);
+            filter.setCutoff(150.0f);
+            float* channels[] { weighted[0].data(), weighted[1].data() };
+            filter.process(channels, channels, 2, weighted[0].size());
+        }
+        for (std::size_t channels = 1; channels <= 2; ++channels)
+        {
+            for (const auto source : sources)
+            {
+                if (channels == 1 && source != cpp::DetectionSource::stereo)
+                    continue;
+                // Events from the C++ detector, given to both meters in the same blocks.
+                cpp::HitLevelMeterConfig config;
+                config.sampleRate = rate;
+                config.historySamples = std::max<std::size_t>(8192, static_cast<std::size_t>(0.08 * rate));
+                cpp::StreamingDetectorConfig detectorConfig;
+                detectorConfig.sampleRate = rate;
+                cpp::StreamingDetector detector;
+                detector.prepare(detectorConfig);
+                cpp::HitLevelMeter original;
+                rs::HitLevelMeter port;
+                original.prepare(config);
+                port.prepare(config);
+                std::vector<cpp::HitMeasurement> expected, actual;
+                std::array<cpp::OnsetEvent, 8> events {};
+                std::size_t offset = 0;
+                std::size_t step = 0;
+                while (offset < loop[0].size())
+                {
+                    const auto count = std::min(patterns[0][step++ % patterns[0].size()], loop[0].size() - offset);
+                    const float* input[] { loop[0].data() + offset, loop[1].data() + offset };
+                    const float* analysis[] { weighted[0].data() + offset, weighted[1].data() + offset };
+                    events.fill({});
+                    const auto found = detector.process(analysis, channels, count, events, source);
+                    const std::span<const cpp::OnsetEvent> fresh(events.data(), found);
+                    // Room for two measurements: a crowded block drops one on both sides.
+                    std::array<cpp::HitMeasurement, 2> first {}, second {};
+                    const auto withWeights = step % 3 != 0;
+                    const auto written = original.process(input, withWeights ? analysis : nullptr, channels, count,
+                                                          fresh, first, source);
+                    const auto ported = port.process(input, withWeights ? analysis : nullptr, channels, count, fresh,
+                                                     second, source);
+                    REQUIRE(written == ported);
+                    expected.insert(expected.end(), first.begin(), first.begin() + static_cast<std::ptrdiff_t>(written));
+                    actual.insert(actual.end(), second.begin(), second.begin() + static_cast<std::ptrdiff_t>(ported));
+                    offset += count;
+                }
+                INFO(rate << " Hz, " << channels << " channel(s), source " << static_cast<int>(source));
+                REQUIRE(expected.size() == actual.size());
+                CHECK(expected.size() > 10);
+                for (std::size_t index = 0; index < expected.size(); ++index)
+                {
+                    const auto& a = expected[index];
+                    const auto& b = actual[index];
+                    INFO("measurement " << index);
+                    CHECK(sameEvent(a.event, b.event));
+                    CHECK(std::bit_cast<std::uint32_t>(a.peak) == std::bit_cast<std::uint32_t>(b.peak));
+                    CHECK(std::bit_cast<std::uint32_t>(a.rms) == std::bit_cast<std::uint32_t>(b.rms));
+                    CHECK(std::bit_cast<std::uint32_t>(a.weightedRms) == std::bit_cast<std::uint32_t>(b.weightedRms));
+                    CHECK(a.windowSamples == b.windowSamples);
+                }
+                CHECK(original.droppedEvents() == port.droppedEvents());
+                CHECK(original.windowSamples() == port.windowSamples());
+            }
+        }
+    }
+}

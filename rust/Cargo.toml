@@ -20,6 +20,10 @@ panic = "deny"
 
 [profile.dev]
 panic = "abort"
+# The detector's FFT is too slow unoptimised for the debug test run (about a
+# minute). Overflow checks and debug assertions stay; Rust never changes float
+# results with the optimisation level.
+opt-level = 1
 
 [profile.release]
 panic = "abort"

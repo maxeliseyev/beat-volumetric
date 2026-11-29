@@ -7,8 +7,9 @@
 // A tail whose flux is zero every other frame also pulled the median threshold
 // to zero.
 
-#include "dsp/StreamingDetector.h"
+#include "Implementations.h"
 
+#include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
@@ -71,11 +72,12 @@ std::vector<float> render(const std::vector<Hit>& hits, const Tone& tone, double
     return signal;
 }
 
+template <typename Detector>
 std::vector<std::int64_t> detect(const std::vector<float>& signal, double rate, std::size_t block)
 {
     StreamingDetectorConfig config;
     config.sampleRate = rate;
-    StreamingDetector detector;
+    Detector detector;
     detector.prepare(config);
     std::vector<std::int64_t> onsets;
     std::array<OnsetEvent, 32> events {};
@@ -116,7 +118,7 @@ std::string mismatch(const std::vector<Hit>& hits, const std::vector<std::int64_
 
 } // namespace
 
-TEST_CASE("A ringing low tone fires the detector once per hit", "[detector]")
+TEMPLATE_TEST_CASE("A ringing low tone fires the detector once per hit", "[detector]", BEAT_LEVELER_DETECTORS)
 {
     struct Case
     {
@@ -140,7 +142,7 @@ TEST_CASE("A ringing low tone fires the detector once per hit", "[detector]")
         {
             INFO(test.name << " at " << rate << " Hz");
             const auto signal = render(test.hits, test.tone, rate, test.hits.back().seconds + 1.0);
-            CHECK(mismatch(test.hits, detect(signal, rate, 256), rate) == std::string {});
+            CHECK(mismatch(test.hits, detect<TestType>(signal, rate, 256), rate) == std::string {});
         }
     }
 }
@@ -148,7 +150,7 @@ TEST_CASE("A ringing low tone fires the detector once per hit", "[detector]")
 // At 48 kHz. At 44.1 kHz the ghost note is found too, but placed up to 13 ms
 // early: the onset is the loudest sample of the frame, and on a kick tail that
 // is the kick. Onset timing is a separate known limit.
-TEST_CASE("Quiet hits next to loud ones are still found", "[detector]")
+TEMPLATE_TEST_CASE("Quiet hits next to loud ones are still found", "[detector]", BEAT_LEVELER_DETECTORS)
 {
     constexpr double rate = 48000.0;
     std::vector<Hit> ghosts;
@@ -170,26 +172,26 @@ TEST_CASE("Quiet hits next to loud ones are still found", "[detector]")
     const Tone kick { 60.0, 0.08, 0.2 };
     SECTION("a ghost note 24 dB down, 125 ms after a kick")
     {
-        CHECK(mismatch(ghosts, detect(render(ghosts, kick, rate, 5.0), rate, 256), rate) == std::string {});
+        CHECK(mismatch(ghosts, detect<TestType>(render(ghosts, kick, rate, 5.0), rate, 256), rate) == std::string {});
     }
     SECTION("a snare fading by 3 dB a hit to -33 dB")
     {
-        CHECK(mismatch(decrescendo, detect(render(decrescendo, kick, rate, 4.0), rate, 256), rate) == std::string {});
+        CHECK(mismatch(decrescendo, detect<TestType>(render(decrescendo, kick, rate, 4.0), rate, 256), rate) == std::string {});
     }
     SECTION("a kick 18 dB down between loud kicks")
     {
         const Tone soft { 55.0, 0.1, 0.2 };
-        CHECK(mismatch(loudQuiet, detect(render(loudQuiet, soft, rate, 5.0), rate, 256), rate) == std::string {});
+        CHECK(mismatch(loudQuiet, detect<TestType>(render(loudQuiet, soft, rate, 5.0), rate, 256), rate) == std::string {});
     }
 }
 
-TEST_CASE("The detector's reference frames do not depend on host blocks", "[detector]")
+TEMPLATE_TEST_CASE("The detector's reference frames do not depend on host blocks", "[detector]", BEAT_LEVELER_DETECTORS)
 {
     constexpr double rate = 48000.0;
     const auto hits = every(0.5, 6, 0.8);
     const auto signal = render(hits, { 50.0, 0.15, 0.2 }, rate, 4.0);
-    const auto whole = detect(signal, rate, 1);
-    CHECK(whole == detect(signal, rate, 127));
-    CHECK(whole == detect(signal, rate, 4096));
+    const auto whole = detect<TestType>(signal, rate, 1);
+    CHECK(whole == detect<TestType>(signal, rate, 127));
+    CHECK(whole == detect<TestType>(signal, rate, 4096));
     CHECK(whole.size() == hits.size());
 }

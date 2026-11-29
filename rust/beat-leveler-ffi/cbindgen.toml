@@ -15,7 +15,7 @@ parse_deps = true
 include = ["beat-leveler-core", "beat-event"]
 
 [export]
-# Not used by a function yet; in the header so C++ can check its layout.
+# EventProvenance is reached only through OnsetEvent; listed so it is emitted.
 include = ["OnsetEvent", "EventProvenance"]
 # Core types get the C prefix; names already prefixed in the FFI stay as they are.
 [export.rename]
@@ -32,6 +32,11 @@ include = ["OnsetEvent", "EventProvenance"]
 "DelayLine" = "BeatLevelerDelayLine"
 "OnsetEvent" = "BeatOnsetEvent"
 "EventProvenance" = "BeatEventProvenance"
+"StreamingDetector" = "BeatLevelerDetector"
+"DetectorConfig" = "BeatLevelerDetectorConfig"
+"HitLevelMeter" = "BeatLevelerMeter"
+"MeterConfig" = "BeatLevelerMeterConfig"
+"HitMeasurement" = "BeatLevelerHitMeasurement"
 "SCOPE_COLUMNS" = "BEAT_LEVELER_SCOPE_COLUMNS"
 "LEVEL_TAP_CHANNELS" = "BEAT_LEVELER_LEVEL_TAP_CHANNELS"
 
