@@ -1,8 +1,10 @@
 #include "Harness.h"
+#include "Implementations.h"
 #include "HitScope.h"
 #include "dsp/StreamingLeveler.h"
 
 #include <catch2/catch_approx.hpp>
+#include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -12,12 +14,12 @@
 
 using namespace beat::leveler;
 
-TEST_CASE("Applied gain is exactly what each output sample received")
+TEMPLATE_TEST_CASE("Applied gain is exactly what each output sample received", "[leveler]", BEAT_LEVELER_LEVELERS)
 {
     const auto fixture = harness::makeSynthetic(48000, 2);
     const auto& input = fixture.audio.channels;
     const auto frames = input.front().size();
-    StreamingLeveler leveler;
+    TestType leveler;
     leveler.prepare(fixture.audio.sampleRate, 2);
     const auto latency = leveler.latencySamples();
     const LevelerParameters parameters { 1.0f, false, -20.0f, 0.75f, 6.0f, 12.0f };

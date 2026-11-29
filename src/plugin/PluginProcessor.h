@@ -73,15 +73,17 @@ public:
     LevelTap::Reading takeOutputLevels() noexcept { return outputLevels.take(); }
 
 private:
-    // Ported blocks: Rust with BEAT_LEVELER_RUST, C++ otherwise. The rest of
-    // the DSP is still C++ (docs/plan.md, "Перенос ядра на Rust").
+    // The DSP and the audio-thread telemetry: Rust with BEAT_LEVELER_RUST,
+    // C++ otherwise (docs/plan.md, "Перенос ядра на Rust").
 #if BEAT_LEVELER_RUST
+    using Leveler = beat::leveler::rust::StreamingLeveler;
     using Gain = beat::leveler::rust::GainStage;
     using Length = beat::leveler::rust::LengthMacro;
     using Levels = beat::leveler::rust::LevelTap;
     using Hits = beat::leveler::rust::HitTelemetry;
     using Scope = beat::leveler::rust::HitScope;
 #else
+    using Leveler = beat::leveler::StreamingLeveler;
     using Gain = beat::leveler::GainStage;
     using Length = beat::leveler::LengthMacro;
     using Levels = LevelTap;
@@ -93,7 +95,7 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout parameterLayout();
 
     juce::AudioProcessorValueTreeState parameters;
-    beat::leveler::StreamingLeveler leveler;
+    Leveler leveler;
     Gain inputGain;
     Gain outputGain;
     std::array<beat::leveler::OnsetEvent, 32> events {};

@@ -35,7 +35,8 @@ mono/stereo дорожке, связанный с основным проект�
   FFT допускается через небольшой адаптер с заранее выделенной памятью.
 - `src/plugin/` — JUCE processor, шины, параметры, состояние, editor.
   `RustTelemetry.h` — Rust-телеметрия за интерфейсом C++-классов (только с
-  `BEAT_LEVELER_RUST`).
+  `BEAT_LEVELER_RUST`); `PluginProcessor` и `tools/Harness.cpp` выбирают реализацию
+  псевдонимами типов по этой опции.
 - `rust/` (с шага 1) — cargo workspace: контракт `beat-event`, ядро
   `beat-leveler-core` и C ABI `beat-leveler-ffi`. `src/rust/` — C++-адаптеры
   перенесённых DSP-блоков с интерфейсом оригиналов. Пока C++-копия ядра жива,

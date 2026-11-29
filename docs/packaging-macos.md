@@ -8,7 +8,7 @@
 make app                 # Release: собрать, подписать и сделать DMG
 make CONFIG=debug app    # Debug-вариант, тоже с подписью
 make release-dmg         # то же + notarization и stapling
-make app RUST=ON         # плагин с Rust-телеметрией (решение 0002), по умолчанию OFF
+make app RUST=ON         # плагин с Rust-ядром и телеметрией (решение 0002), по умолчанию OFF
 ```
 
 `RUST=ON|OFF` сначала перенастраивает `build/<config>`; без него остаётся то, что там

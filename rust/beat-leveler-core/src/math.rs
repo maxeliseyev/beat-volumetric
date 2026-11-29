@@ -11,6 +11,7 @@ unsafe extern "C" {
     safe fn log10f(x: f32) -> f32;
     safe fn powf(x: f32, y: f32) -> f32;
     safe fn cos(x: f64) -> f64;
+    safe fn cosf(x: f32) -> f32;
     safe fn sin(x: f64) -> f64;
     safe fn round(x: f64) -> f64;
     safe fn floor(x: f64) -> f64;
@@ -37,6 +38,11 @@ pub(crate) fn pow_f32(x: f32, y: f32) -> f32 {
 
 pub(crate) fn cos_f64(x: f64) -> f64 {
     cos(x)
+}
+
+/// `std::cos(float)`.
+pub(crate) fn cos_f32(x: f32) -> f32 {
+    cosf(x)
 }
 
 pub(crate) fn sin_f64(x: f64) -> f64 {

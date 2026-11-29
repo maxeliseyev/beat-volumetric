@@ -89,6 +89,14 @@ fn the_audio_thread_side_never_allocates() {
     let meter = beat_leveler_meter_new();
     let detector_config = beat_leveler_detector_default_config();
     let meter_config = beat_leveler_meter_default_config();
+    let analyzer = beat_leveler_analyzer_new();
+    let leveler = beat_leveler_streaming_leveler_new();
+    let mut parameters = beat_leveler_default_parameters();
+    let mut leveled_left = left.clone();
+    let mut leveled_right = right.clone();
+    let mut passed_left = vec![0.0f32; block];
+    let mut passed_right = vec![0.0f32; block];
+    let mut applied = vec![0.0f32; block];
     let mut events = [OnsetEvent::default(); 8];
     let mut measurements = [HitMeasurement::default(); 8];
     let mut audio_left = left.clone();
@@ -123,7 +131,18 @@ fn the_audio_thread_side_never_allocates() {
             beat_leveler_meter_prepare(meter, &meter_config),
             BEAT_LEVELER_STATUS_OK
         );
+        assert_eq!(
+            beat_leveler_analyzer_prepare(analyzer, 48000.0, 2),
+            BEAT_LEVELER_STATUS_OK
+        );
+        assert_eq!(
+            beat_leveler_streaming_leveler_prepare(leveler, 48000.0, 2),
+            BEAT_LEVELER_STATUS_OK
+        );
         let mut measured = 0;
+        let mut analysed = 0;
+        let mut leveled = 0;
+        let mut decided = 0;
         for (index, lanes) in (0..400).zip(
             [
                 BEAT_LEVELER_SCOPE_LANES_STEREO,
@@ -179,6 +198,46 @@ fn the_audio_thread_side_never_allocates() {
                 measurements.len(),
                 BEAT_LEVELER_SOURCE_STEREO,
             );
+            let passed = [passed_left.as_mut_ptr(), passed_right.as_mut_ptr()];
+            analysed += beat_leveler_analyzer_process(
+                analyzer,
+                channels.as_ptr(),
+                passed.as_ptr(),
+                block,
+                events.as_mut_ptr(),
+                events.len(),
+                measurements.as_mut_ptr(),
+                measurements.len(),
+                (index % 5) as u32,
+                (index % 5) as f32 * 100.0,
+            );
+            parameters.automatic_target = index % 3 != 0;
+            parameters.release_curve = (index % 2) as u32;
+            parameters.mode = (index % 3) as u32;
+            parameters.source = (index % 5) as u32;
+            leveled_left.copy_from_slice(&left);
+            leveled_right.copy_from_slice(&right);
+            let leveled_audio = [leveled_left.as_mut_ptr(), leveled_right.as_mut_ptr()];
+            leveled += beat_leveler_streaming_leveler_process(
+                leveler,
+                leveled_audio.as_ptr().cast(),
+                leveled_audio.as_ptr(),
+                block,
+                &parameters,
+                events.as_mut_ptr(),
+                events.len(),
+                measurements.as_mut_ptr(),
+                measurements.len(),
+                applied.as_mut_ptr(),
+                applied.len(),
+            );
+            let mut count = 0;
+            beat_leveler_streaming_leveler_decisions(leveler, &mut count);
+            decided += count;
+            beat_leveler_streaming_leveler_latency_samples(leveler);
+            beat_leveler_streaming_leveler_last_gain_db(leveler);
+            beat_leveler_streaming_leveler_late_events(leveler);
+            beat_leveler_streaming_leveler_dropped_schedules(leveler);
             beat_leveler_length_hold_ms(index as f32 / 400.0);
             beat_leveler_length_release_ms(index as f32 / 400.0);
             beat_leveler_scope_note_dry(scope, left.as_ptr(), right.as_ptr(), block, start);
@@ -204,6 +263,10 @@ fn the_audio_thread_side_never_allocates() {
         beat_leveler_analysis_filter_reset(filter);
         beat_leveler_delay_line_reset(line);
         assert!(measured > 0, "the meter measured nothing");
+        assert!(analysed > 0, "the analyzer measured nothing");
+        assert!(leveled > 0 && decided > 0, "the leveler decided nothing");
+        beat_leveler_analyzer_reset(analyzer, 1);
+        beat_leveler_streaming_leveler_reset(leveler, 1);
         beat_leveler_detector_reset(detector, 1);
         beat_leveler_meter_reset(meter);
         beat_leveler_gain_stage_reset(gain, 0.0);
@@ -220,6 +283,8 @@ fn the_audio_thread_side_never_allocates() {
 
     // SAFETY: the handles are live and unused elsewhere.
     unsafe {
+        beat_leveler_streaming_leveler_free(leveler);
+        beat_leveler_analyzer_free(analyzer);
         beat_leveler_meter_free(meter);
         beat_leveler_detector_free(detector);
         beat_leveler_delay_line_free(line);

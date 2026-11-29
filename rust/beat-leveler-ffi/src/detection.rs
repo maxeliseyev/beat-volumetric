@@ -67,7 +67,7 @@ unsafe fn channels<'a>(
 ///
 /// `data` is null or points to `capacity` initialised items that nothing else
 /// touches during the call.
-unsafe fn output<'a, T>(data: *mut T, capacity: usize) -> &'a mut [T] {
+pub(crate) unsafe fn output<'a, T>(data: *mut T, capacity: usize) -> &'a mut [T] {
     if data.is_null() {
         &mut []
     } else {

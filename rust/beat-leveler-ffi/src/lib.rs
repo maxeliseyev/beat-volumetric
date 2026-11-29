@@ -18,9 +18,11 @@ use core::slice;
 
 mod detection;
 mod dsp;
+mod leveler;
 pub use beat_event::{EventProvenance, OnsetEvent};
 pub use detection::*;
 pub use dsp::*;
+pub use leveler::*;
 
 use beat_leveler_core::{
     HitSample, HitTelemetry, LevelReading, LevelTap, MAX_SCOPE_LATENCY, ScopeClock, ScopeFrame,
@@ -29,7 +31,7 @@ use beat_leveler_core::{
 
 /// Version of this C ABI. Bump it on any incompatible change to the functions
 /// or types below; C++ compares it with the value in the header it was built with.
-pub const BEAT_LEVELER_FFI_ABI_VERSION: u32 = 4;
+pub const BEAT_LEVELER_FFI_ABI_VERSION: u32 = 5;
 
 /// The call did what was asked.
 pub const BEAT_LEVELER_STATUS_OK: i32 = 0;

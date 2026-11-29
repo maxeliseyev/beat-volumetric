@@ -1,9 +1,11 @@
 #include "beat_leveler_ffi.h"
 #include "dsp/Event.h"
+#include "dsp/StreamingLeveler.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
+#include <cstdint>
 
 // Built only with BEAT_LEVELER_RUST=ON: the C++ side links the cargo-built
 // library and calls through the cbindgen header. The behaviour of the Rust
@@ -58,4 +60,47 @@ TEST_CASE("Rust delay line refuses what it cannot hold", "[rust]")
     CHECK(beat_leveler_delay_line_prepare(line, 2, BEAT_LEVELER_DELAY_LINE_MAX_SAMPLES) == BEAT_LEVELER_STATUS_OK);
     CHECK(beat_leveler_delay_line_set_delay(line, BEAT_LEVELER_DELAY_LINE_MAX_SAMPLES) == BEAT_LEVELER_STATUS_OK);
     beat_leveler_delay_line_free(line);
+}
+
+TEST_CASE("Rust leveler parameters default to the C++ ones and bad setups are refused", "[rust]")
+{
+    const beat::leveler::LevelerParameters expected;
+    const auto actual = beat_leveler_default_parameters();
+    CHECK(actual.strength == expected.strength);
+    CHECK(actual.automaticTarget == expected.automaticTarget);
+    CHECK(actual.targetDbfs == expected.targetDbfs);
+    CHECK(actual.mix == expected.mix);
+    CHECK(actual.maxBoostDb == expected.maxBoostDb);
+    CHECK(actual.maxCutDb == expected.maxCutDb);
+    CHECK(actual.holdMs == expected.holdMs);
+    CHECK(actual.releaseMs == expected.releaseMs);
+    CHECK(actual.releaseCurve == static_cast<std::uint32_t>(expected.releaseCurve));
+    CHECK(actual.mode == static_cast<std::uint32_t>(expected.mode));
+    CHECK(actual.source == static_cast<std::uint32_t>(expected.source));
+    CHECK(actual.analysisHighPassHz == expected.analysisHighPassHz);
+
+    auto* leveler = beat_leveler_streaming_leveler_new();
+    REQUIRE(leveler != nullptr);
+    CHECK(beat_leveler_streaming_leveler_prepare(leveler, 7999.0, 1) == BEAT_LEVELER_STATUS_INVALID_ARGUMENT);
+    CHECK(beat_leveler_streaming_leveler_prepare(leveler, 48000.0, 3) == BEAT_LEVELER_STATUS_INVALID_ARGUMENT);
+    CHECK(beat_leveler_streaming_leveler_latency_samples(leveler) == 0);
+    CHECK(beat_leveler_streaming_leveler_prepare(leveler, 192000.0, 2) == BEAT_LEVELER_STATUS_OK);
+    CHECK(beat_leveler_streaming_leveler_latency_samples(leveler) == 10752);
+    std::size_t count = 99;
+    CHECK(beat_leveler_streaming_leveler_decisions(leveler, &count) == nullptr);
+    CHECK(count == 0);
+    beat_leveler_streaming_leveler_free(leveler);
+
+    auto* analyzer = beat_leveler_analyzer_new();
+    REQUIRE(analyzer != nullptr);
+    CHECK(beat_leveler_analyzer_prepare(analyzer, 48000.0, 0) == BEAT_LEVELER_STATUS_INVALID_ARGUMENT);
+    CHECK(beat_leveler_analyzer_prepare(analyzer, 48000.0, 2) == BEAT_LEVELER_STATUS_OK);
+    beat_leveler_analyzer_free(analyzer);
+
+    CHECK(beat_leveler_streaming_leveler_prepare(nullptr, 48000.0, 1) == BEAT_LEVELER_STATUS_INVALID_ARGUMENT);
+    CHECK(beat_leveler_streaming_leveler_process(nullptr, nullptr, nullptr, 0, &actual, nullptr, 0, nullptr, 0,
+                                                 nullptr, 0)
+          == 0);
+    beat_leveler_streaming_leveler_free(nullptr);
+    beat_leveler_analyzer_free(nullptr);
 }
