@@ -402,6 +402,27 @@ impl StreamingLeveler {
         }
     }
 
+    /// The gain of `item` at `source_sample` when, without it, the gain would
+    /// be `beneath`: the attack ramps from there and the release returns to it.
+    fn envelope(item: &ScheduledGain, source_sample: i64, beneath: f32) -> f32 {
+        if source_sample < item.onset {
+            let duration = 1i64.max(item.onset - item.start);
+            let position = (source_sample - item.start) as f32 / duration as f32;
+            return beneath + (item.gain - beneath) * clamp_f32(position, 0.0, 1.0);
+        }
+        if source_sample <= item.hold_end {
+            return item.gain;
+        }
+        let duration = 1i64.max(item.end - item.hold_end);
+        let position = (source_sample - item.hold_end) as f32 / duration as f32;
+        let mut shaped = clamp_f32(position, 0.0, 1.0);
+        if item.curve == ReleaseCurve::Curved {
+            // C++ writes 3.14159265f, which rounds to this same float.
+            shaped = 0.5 - 0.5 * cos_f32(core::f32::consts::PI * shaped);
+        }
+        item.gain + (beneath - item.gain) * shaped
+    }
+
     fn gain_at(&mut self, source_sample: i64) -> f32 {
         let mut selected = None;
         let mut selected_onset = i64::MIN;
@@ -418,26 +439,32 @@ impl StreamingLeveler {
                 selected_onset = item.onset;
             }
         }
-
-        let Some(item) = selected.and_then(|index| self.scheduled.get(index)) else {
+        let Some(selected) = selected else {
             return 1.0;
         };
-        if source_sample < item.onset {
-            let duration = 1i64.max(item.onset - item.start);
-            let position = (source_sample - item.start) as f32 / duration as f32;
-            return 1.0 + (item.gain - 1.0) * clamp_f32(position, 0.0, 1.0);
+
+        // A hit that arrives while an earlier one still holds its gain takes
+        // over from that gain, not from unity, so the hand-over is continuous.
+        // The refractory interval keeps hits further apart than an attack
+        // ramp, so the earlier hit is past its attack and one level is enough.
+        let mut beneath = None;
+        let mut beneath_onset = i64::MIN;
+        for (index, item) in self.scheduled.iter().enumerate() {
+            if index != selected
+                && item.active
+                && source_sample >= item.start
+                && item.onset >= beneath_onset
+            {
+                beneath = Some(index);
+                beneath_onset = item.onset;
+            }
         }
-        if source_sample <= item.hold_end {
-            return item.gain;
-        }
-        let duration = 1i64.max(item.end - item.hold_end);
-        let position = (source_sample - item.hold_end) as f32 / duration as f32;
-        let mut shaped = clamp_f32(position, 0.0, 1.0);
-        if item.curve == ReleaseCurve::Curved {
-            // C++ writes 3.14159265f, which rounds to this same float.
-            shaped = 0.5 - 0.5 * cos_f32(core::f32::consts::PI * shaped);
-        }
-        item.gain + (1.0 - item.gain) * shaped
+        let under = beneath
+            .and_then(|index| self.scheduled.get(index))
+            .map_or(1.0, |item| Self::envelope(item, source_sample, 1.0));
+        self.scheduled
+            .get(selected)
+            .map_or(1.0, |item| Self::envelope(item, source_sample, under))
     }
 
     /// Levels one block of the prepared channels in place (further channels
@@ -597,6 +624,52 @@ mod tests {
         let (varied, _) = render(&input, &parameters, 511);
         assert_eq!(single, varied);
         assert_ne!(single[2688..], input[..input.len() - 2688]);
+    }
+
+    #[test]
+    fn a_hit_within_the_hold_of_another_takes_over_its_gain_smoothly() {
+        // Hits 400 ms apart at -24, -12, -30 and -6 dB, each held for 2 s:
+        // every later hit arrives while the gain of the one before still holds.
+        let input = hits(48000);
+        let parameters = LevelerParameters {
+            strength: 1.0,
+            automatic_target: false,
+            max_boost_db: 24.0,
+            max_cut_db: 24.0,
+            hold_ms: 2000.0,
+            ..LevelerParameters::default()
+        };
+        let mut leveler = leveler();
+        assert_eq!(leveler.prepare(48000.0, 1), Ok(()));
+        let mut output = input.clone();
+        let mut gain = vec![0.0f32; input.len()];
+        let (mut lowest, mut highest) = (f32::MAX, f32::MIN);
+        for (chunk, gains) in output.chunks_mut(256).zip(gain.chunks_mut(256)) {
+            let mut events = [OnsetEvent::default(); 8];
+            let mut measurements = [HitMeasurement::default(); 8];
+            leveler.process(
+                &mut [chunk],
+                &parameters,
+                &mut events,
+                &mut measurements,
+                gains,
+            );
+            for decision in leveler.decisions() {
+                lowest = lowest.min(to_linear(decision.gain_db));
+                highest = highest.max(to_linear(decision.gain_db));
+            }
+        }
+        // The attack ramp (2 ms, 96 samples) is the steepest move allowed.
+        let allowed = (highest - lowest) / 96.0 * 1.001;
+        let steepest = gain
+            .windows(2)
+            .map(|pair| (pair[1] - pair[0]).abs())
+            .fold(0.0f32, f32::max);
+        assert!(highest - lowest > 1.0, "the hits must get different gains");
+        assert!(
+            steepest <= allowed,
+            "gain jumps by {steepest}, allowed {allowed}"
+        );
     }
 
     #[test]

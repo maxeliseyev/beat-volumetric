@@ -448,3 +448,47 @@ TEMPLATE_TEST_CASE("One-channel detection still applies one gain to both channel
     const auto rightGain = result.output[1][source + latency] / quieter[source];
     REQUIRE(leftGain == Catch::Approx(rightGain).margin(1.0e-5));
 }
+
+// Invariant 6: a hit that arrives while an earlier hit still holds its gain
+// ramps from that gain, not from unity. It used to jump back to unity in one
+// sample, up to the whole cut, which sounded like a flam just before the hit.
+TEMPLATE_TEST_CASE("A hit within the hold of another takes over its gain smoothly", "[leveler]",
+                   BEAT_LEVELER_LEVELERS)
+{
+    // Hits 400 ms apart at -24, -12, -30 and -6 dB, each held for 2 s.
+    const auto fixture = beat::leveler::harness::makeSynthetic(48000, 1);
+    LevelerParameters parameters { 1.0f, false, -12.0f, 1.0f, 24.0f, 24.0f, 2000.0f };
+    const auto& input = fixture.audio.channels[0];
+    std::vector<float> output(input.size());
+    std::vector<float> gains(input.size());
+    TestType leveler;
+    leveler.prepare(fixture.audio.sampleRate, 1);
+    std::array<OnsetEvent, 32> events {};
+    std::array<HitMeasurement, 32> measurements {};
+    auto lowest = 1.0f;
+    auto highest = 1.0f;
+    std::size_t decided = 0;
+    for (std::size_t offset = 0; offset < input.size(); offset += 256)
+    {
+        const auto count = std::min<std::size_t>(256, input.size() - offset);
+        const float* source[] { input.data() + offset };
+        float* destination[] { output.data() + offset };
+        leveler.process(source, destination, count, parameters, events, measurements,
+                        std::span<float>(gains.data() + offset, count));
+        for (const auto& decision : leveler.decisions())
+        {
+            const auto gain = std::pow(10.0f, decision.gainDb / 20.0f);
+            lowest = std::min(lowest, gain);
+            highest = std::max(highest, gain);
+            ++decided;
+        }
+    }
+    REQUIRE(decided == fixture.hits.size());
+    REQUIRE(highest - lowest > 1.0f);
+    // The 2 ms attack ramp (96 samples) is the steepest move allowed.
+    const auto allowed = (highest - lowest) / 96.0f * 1.001f;
+    auto steepest = 0.0f;
+    for (std::size_t index = 1; index < gains.size(); ++index)
+        steepest = std::max(steepest, std::abs(gains[index] - gains[index - 1]));
+    CHECK(steepest <= allowed);
+}

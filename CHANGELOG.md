@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.3
+
+- No more jump in gain when a hit arrives while the previous one is still held. The new hit's gain used to start from unity: if the previous hit was cut by 12 dB, the level jumped back up by 12 dB in one sample, 2 ms before the new hit, which sounded like a flam or a doubled attack. It now moves smoothly from the gain in effect. The longer the Hold (Length to the right), the more often this happened; on a 4-minute room recording it was 46 times with the default Length and 253 times with Length at maximum, now none. Nothing else in the output changes.
+- Still to decide: after the Hold the gain returns to unity within the Release (8 ms by default) even when the tail is still loud, which can sound like a second hit about 130 ms after each one. A longer Release (Advanced → Timing → Custom) softens it.
+
 ## 0.15.2
 
 - The detector no longer fires again on the tail of a ringing kick or tom. It compared each frame only with the one before, and the tail of a low tone repeats every few frames, so after every refractory interval (100 ms) a repeat looked like a new hit. Those false hits also hid real ones that came soon after: on a 50 Hz kick with a long decay, seven of eight hits were missed and replaced by false ones. Each frequency is now compared with its loudest value over the last 50 ms, and the threshold also follows the average activity, not only the median, which a tail could pull to zero.
