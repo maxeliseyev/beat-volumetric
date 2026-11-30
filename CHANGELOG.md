@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.0
+
+- Longer and smoother return after Hold by default, so a tail that is still loud no longer swells back like a second hit about 130 ms after each one. Length now sets Release to half of Hold instead of a fifteenth: 60 ms at the default Length (was 8 ms), 15 ms at the left end (was 2 ms), 150 ms at the right end (was 20 ms). Release curve defaults to Curved, and in Custom timing Release starts at 60 ms. On a 4-minute room recording at Amount 100%, the places where the leveler made the tail rise by 4 dB or more within 10 ms went from 237 to 1; how evenly the hits come out is unchanged.
+- Sessions saved in From Length timing now sound different: their Release is longer. Sessions in Custom timing keep their Release and curve.
+
 ## 0.15.3
 
 - No more jump in gain when a hit arrives while the previous one is still held. The new hit's gain used to start from unity: if the previous hit was cut by 12 dB, the level jumped back up by 12 dB in one sample, 2 ms before the new hit, which sounded like a flam or a doubled attack. It now moves smoothly from the gain in effect. The longer the Hold (Length to the right), the more often this happened; on a 4-minute room recording it was 46 times with the default Length and 253 times with Length at maximum, now none. Nothing else in the output changes.
