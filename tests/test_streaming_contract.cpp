@@ -253,7 +253,8 @@ float plateauRatio(const std::vector<float>& input,
 TEMPLATE_TEST_CASE("Application window outlasts the measurement horizon and then releases", "[leveler]", BEAT_LEVELER_LEVELERS)
 {
     const auto fixture = beat::leveler::harness::makeSynthetic(48000, 1);
-    const LevelerParameters held { 1.0f, false, -12.0f, 1.0f, 24.0f, 24.0f, 120.0f };
+    // The windows below assume an 8 ms linear release (the default before 0.16.0).
+    const LevelerParameters held { 1.0f, false, -12.0f, 1.0f, 24.0f, 24.0f, 120.0f, 8.0f, ReleaseCurve::linear };
     const auto single = renderLeveler<TestType>(fixture.audio.channels, fixture.audio.sampleRate, held, { 1 });
     const auto varied = renderLeveler<TestType>(fixture.audio.channels, fixture.audio.sampleRate,
                                       held, { 127, 1, 511 });
@@ -283,13 +284,13 @@ TEMPLATE_TEST_CASE("Application window outlasts the measurement horizon and then
                                               onset + ms(35.0), onset + ms(50.0), latency);
     REQUIRE(pastMeasurement == Catch::Approx(expectedGain).margin(1.0e-4));
 
-    const LevelerParameters brief { 1.0f, false, -12.0f, 1.0f, 24.0f, 24.0f, 20.0f };
+    const LevelerParameters brief { 1.0f, false, -12.0f, 1.0f, 24.0f, 24.0f, 20.0f, 8.0f, ReleaseCurve::linear };
     const auto releasedEarly = renderLeveler<TestType>(fixture.audio.channels, sampleRate, brief, { 64 });
     const auto afterBriefWindow = plateauRatio(fixture.audio.channels[0], releasedEarly.output[0],
                                                onset + ms(35.0), onset + ms(50.0), latency);
     REQUIRE(afterBriefWindow == Catch::Approx(1.0f).margin(1.0e-4));
 
-    const LevelerParameters mid { 1.0f, false, -12.0f, 1.0f, 24.0f, 24.0f, 40.0f };
+    const LevelerParameters mid { 1.0f, false, -12.0f, 1.0f, 24.0f, 24.0f, 40.0f, 8.0f, ReleaseCurve::linear };
     const auto returns = renderLeveler<TestType>(fixture.audio.channels, sampleRate, mid, { 64 });
     const auto onPlateau = plateauRatio(fixture.audio.channels[0], returns.output[0],
                                         onset + ms(10.0), onset + ms(25.0), latency);
@@ -491,4 +492,44 @@ TEMPLATE_TEST_CASE("A hit within the hold of another takes over its gain smoothl
     for (std::size_t index = 1; index < gains.size(); ++index)
         steepest = std::max(steepest, std::abs(gains[index] - gains[index - 1]));
     CHECK(steepest <= allowed);
+}
+
+TEMPLATE_TEST_CASE("After the hold the default release brings a cut tail back gradually", "[leveler]",
+                   BEAT_LEVELER_LEVELERS)
+{
+    // A tail that is still loud at the end of the hold must not swell back up
+    // like a second hit. With 8 ms linear (before 0.16.0) a 12 dB cut came
+    // back by 12 dB within 10 ms; the default must stay under 4 dB.
+    const auto fixture = beat::leveler::harness::makeSynthetic(48000, 1);
+    LevelerParameters parameters;
+    parameters.strength = 1.0f;
+    parameters.automaticTarget = false;
+    parameters.targetDbfs = -30.0f;
+    parameters.mode = LevelingMode::cutLoud;
+    const auto& input = fixture.audio.channels[0];
+    std::vector<float> output(input.size());
+    std::vector<float> gains(input.size());
+    TestType leveler;
+    leveler.prepare(fixture.audio.sampleRate, 1);
+    std::array<OnsetEvent, 32> events {};
+    std::array<HitMeasurement, 32> measurements {};
+    auto deepest = 0.0f;
+    for (std::size_t offset = 0; offset < input.size(); offset += 256)
+    {
+        const auto count = std::min<std::size_t>(256, input.size() - offset);
+        const float* source[] { input.data() + offset };
+        float* destination[] { output.data() + offset };
+        leveler.process(source, destination, count, parameters, events, measurements,
+                        std::span<float>(gains.data() + offset, count));
+        for (const auto& decision : leveler.decisions())
+            deepest = std::min(deepest, decision.gainDb);
+    }
+    REQUIRE(deepest <= -11.9f);
+    // Cut only: the attack ramps go down, so every rise is a release.
+    const auto window = static_cast<std::size_t>(fixture.audio.sampleRate / 100);
+    auto fastestRise = 0.0f;
+    for (std::size_t index = window; index < gains.size(); ++index)
+        fastestRise = std::max(fastestRise, 20.0f * std::log10(gains[index] / gains[index - window]));
+    CHECK(fastestRise > 1.0f);
+    CHECK(fastestRise < 4.0f);
 }

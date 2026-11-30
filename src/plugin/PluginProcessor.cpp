@@ -78,9 +78,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout BeatVolumetricAudioProcessor
     };
     // "window_ms" is retired: its ID is not reused. Hold and Release replace it.
     result.push_back(milliseconds(20.0f, 400.0f, 120.0f, "hold_ms", "Hold"));
-    result.push_back(milliseconds(1.0f, 200.0f, 8.0f, "release_ms", "Release"));
+    result.push_back(milliseconds(1.0f, 200.0f, 60.0f, "release_ms", "Release"));
     result.push_back(std::make_unique<juce::AudioParameterChoice>("release_curve", "Release curve",
-        juce::StringArray { "Linear", "Curved" }, 0));
+        juce::StringArray { "Linear", "Curved" }, 1));
     result.push_back(std::make_unique<juce::AudioParameterChoice>("mode", "Mode",
         juce::StringArray { "Both", "Cut loud", "Lift quiet" }, 0));
     // "detect_source" is retired (not reused): Stereo/Mono and Peak replace it.
@@ -325,7 +325,7 @@ float BeatVolumetricAudioProcessor::effectiveHoldMs() const noexcept
 float BeatVolumetricAudioProcessor::effectiveReleaseMs() const noexcept
 {
     if (customTiming(timingParameter))
-        return releaseParameter != nullptr ? releaseParameter->load(std::memory_order_relaxed) : 8.0f;
+        return releaseParameter != nullptr ? releaseParameter->load(std::memory_order_relaxed) : 60.0f;
     return Length::releaseMs(lengthValue(lengthParameter));
 }
 
@@ -349,8 +349,9 @@ void BeatVolumetricAudioProcessor::setStateInformation(const void* data, int siz
     const auto hold = tree.getChildWithProperty("id", "hold_ms");
     const auto release = tree.getChildWithProperty("id", "release_ms");
     if (state_migration::opensInCustomTiming(timing.isValid(),
-                                             hold.isValid(), static_cast<float>(hold.getProperty("value", 120.0)),
-                                             release.isValid(), static_cast<float>(release.getProperty("value", 8.0))))
+                                             hold.isValid(), static_cast<float>(hold.getProperty("value", state_migration::legacyHoldDefaultMs)),
+                                             release.isValid(),
+                                             static_cast<float>(release.getProperty("value", state_migration::legacyReleaseDefaultMs))))
     {
         juce::ValueTree custom("PARAM");
         custom.setProperty("id", "timing", nullptr);

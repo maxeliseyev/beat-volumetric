@@ -22,7 +22,7 @@ pub const BEAT_LEVELER_DELAY_LINE_MAX_SAMPLES: usize = 32767;
 pub const BEAT_LEVELER_LENGTH_SHORTEST_HOLD_MS: f32 = 30.0;
 /// Length macro: Hold at Length 1, in ms.
 pub const BEAT_LEVELER_LENGTH_LONGEST_HOLD_MS: f32 = 300.0;
-/// Length macro: the Length that gives 120 ms Hold and 8 ms Release.
+/// Length macro: the Length that gives 120 ms Hold and 60 ms Release.
 pub const BEAT_LEVELER_LENGTH_DEFAULT: f32 = 0.60206;
 
 const _: () = {
@@ -470,7 +470,7 @@ pub extern "C" fn beat_leveler_length_hold_ms(length: f32) -> f32 {
     length_macro::hold_ms(length)
 }
 
-/// Release in ms for a Length from 0 to 1: a fifteenth of Hold.
+/// Release in ms for a Length from 0 to 1: half of Hold.
 #[unsafe(no_mangle)]
 pub extern "C" fn beat_leveler_length_release_ms(length: f32) -> f32 {
     length_macro::release_ms(length)

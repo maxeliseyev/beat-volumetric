@@ -40,8 +40,8 @@ struct LevelerParameters
     // hold plateau, not the meter's 30 ms measurement horizon.
     float holdMs = 120.0f;
     // Length of the return to unity after the hold, and its shape.
-    float releaseMs = 8.0f;
-    ReleaseCurve releaseCurve = ReleaseCurve::linear;
+    float releaseMs = 60.0f;
+    ReleaseCurve releaseCurve = ReleaseCurve::curved;
     LevelingMode mode = LevelingMode::both;
     DetectionSource source = DetectionSource::stereo;
     // High-pass on what the detector and meter hear, 0-500 Hz (below 1 Hz: off).

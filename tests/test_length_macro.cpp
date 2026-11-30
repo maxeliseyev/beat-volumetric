@@ -12,8 +12,8 @@ TEMPLATE_TEST_CASE("Length maps to Hold and Release within the parameter ranges"
 {
     CHECK(TestType::holdMs(0.0f) == Catch::Approx(30.0f));
     CHECK(TestType::holdMs(1.0f) == Catch::Approx(300.0f));
-    CHECK(TestType::releaseMs(0.0f) == Catch::Approx(2.0f));
-    CHECK(TestType::releaseMs(1.0f) == Catch::Approx(20.0f));
+    CHECK(TestType::releaseMs(0.0f) == Catch::Approx(15.0f));
+    CHECK(TestType::releaseMs(1.0f) == Catch::Approx(150.0f));
 
     // Hold 20-400 ms and Release 1-200 ms are the manual ranges; Length stays inside.
     for (int step = 0; step <= 100; ++step)
@@ -32,10 +32,10 @@ TEMPLATE_TEST_CASE("Length maps to Hold and Release within the parameter ranges"
     }
 }
 
-TEMPLATE_TEST_CASE("Default Length reproduces the previous Hold and Release defaults", "[length]", BEAT_LEVELER_LENGTH_MACROS)
+TEMPLATE_TEST_CASE("Default Length gives 120 ms Hold and 60 ms Release", "[length]", BEAT_LEVELER_LENGTH_MACROS)
 {
     CHECK(TestType::holdMs(TestType::defaultLength) == Catch::Approx(120.0f).margin(0.05f));
-    CHECK(TestType::releaseMs(TestType::defaultLength) == Catch::Approx(8.0f).margin(0.01f));
+    CHECK(TestType::releaseMs(TestType::defaultLength) == Catch::Approx(60.0f).margin(0.05f));
 }
 
 TEMPLATE_TEST_CASE("Length outside the range is clamped and NaN falls back to the default", "[length]", BEAT_LEVELER_LENGTH_MACROS)
