@@ -3,14 +3,15 @@
 //! One Length control in place of separate Hold and Release. Length 0 keeps
 //! the corrected level on the attack only (30 ms), 1 on the whole hit and its
 //! early tail (300 ms). Hold is spread logarithmically so each step of the
-//! knob is heard about as much as the next; Release follows at a fifteenth of
-//! Hold. The default 0.602 gives the previous defaults: 120 ms hold, 8 ms release.
+//! knob is heard about as much as the next; Release follows at half of Hold,
+//! so a tail still loud at the end of Hold glides back instead of jumping up.
+//! The default 0.602 gives 120 ms Hold and 60 ms Release.
 
 use crate::math::{clamp_f32, pow_f32};
 
 pub const SHORTEST_HOLD_MS: f32 = 30.0;
 pub const LONGEST_HOLD_MS: f32 = 300.0;
-pub const RELEASE_RATIO: f32 = 1.0 / 15.0;
+pub const RELEASE_RATIO: f32 = 0.5;
 pub const DEFAULT_LENGTH: f32 = 0.60206;
 
 /// Hold in ms for a Length from 0 to 1; outside is clamped, NaN and infinity
@@ -38,7 +39,7 @@ mod tests {
         assert_eq!(hold_ms(0.0), SHORTEST_HOLD_MS);
         assert!((hold_ms(1.0) - LONGEST_HOLD_MS).abs() < 1.0e-3);
         assert!((hold_ms(DEFAULT_LENGTH) - 120.0).abs() < 0.01);
-        assert!((release_ms(DEFAULT_LENGTH) - 8.0).abs() < 0.01);
+        assert!((release_ms(DEFAULT_LENGTH) - 60.0).abs() < 0.01);
         assert_eq!(hold_ms(-1.0), hold_ms(0.0));
         assert_eq!(hold_ms(f32::NAN), hold_ms(DEFAULT_LENGTH));
         assert_eq!(hold_ms(f32::INFINITY), hold_ms(DEFAULT_LENGTH));

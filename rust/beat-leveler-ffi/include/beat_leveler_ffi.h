@@ -74,7 +74,7 @@
 // Length macro: Hold at Length 1, in ms.
 #define BEAT_LEVELER_LENGTH_LONGEST_HOLD_MS 300.0
 
-// Length macro: the Length that gives 120 ms Hold and 8 ms Release.
+// Length macro: the Length that gives 120 ms Hold and 60 ms Release.
 #define BEAT_LEVELER_LENGTH_DEFAULT 0.60206
 
 // Release curve: a straight line back to unity.
@@ -776,7 +776,7 @@ void beat_leveler_delay_line_process(struct BeatLevelerDelayLine *line,
 // give the default.
 float beat_leveler_length_hold_ms(float length);
 
-// Release in ms for a Length from 0 to 1: a fifteenth of Hold.
+// Release in ms for a Length from 0 to 1: half of Hold.
 float beat_leveler_length_release_ms(float length);
 
 // A new analyzer, not prepared: it hears nothing until `beat_leveler_analyzer_prepare`.
